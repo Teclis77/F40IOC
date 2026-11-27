@@ -1,0 +1,566 @@
+﻿// Copyright 2025 Hamamatsu Photonics Deutschland GmbH
+// Version 1.0
+// Author: Markus Roming
+// gRPC acquisition service module for TOKUPIC 
+
+syntax = "proto3";
+option csharp_namespace = "HPD.TokuPic.Service.Proto";
+package tokupic.acquisition;
+import "Common.proto";
+
+// region Condition Settings
+
+    // The available recording modes. Please see the TOKUPIC documentation (e.g. context sensitive help) for detailed 
+    // description about the available recording modes.
+    enum RecordingModeID {
+      // An unknown recording mode
+      UNKNOWN_RECORDING_MODE = 0;
+      // Standard recording (e.g. on the hard disk)
+      STANDARD = 1;
+      // Cyclic recording in memory (when complete, the data will stored on the hard disk)
+      CYCLIC = 2;
+    }
+
+    // Describes a recording stop or interval condition
+    message ConditionInfo {
+        // A unique string which is used to identify a recording interval or stop condition
+        string conditionIdentifier = 1;
+        // The friendly name of the recording interval or stop condition)
+        string conditionFriendlyName = 2;
+    }
+
+    // Represents the general recording settings
+    message GeneralRecordingSettings {
+        // The current used recording mode
+        RecordingModeID recordingMode = 1;
+        // The recording image buffer size (number of images)
+        optional uint32 recordingImageBufferSize = 2;
+        // The used recording stop condition
+        optional string stopConditionIdentifier = 3;
+        // The used recording interval condition
+        optional string intervalConditionIdentifier = 4;
+    }
+
+// region RemoveImage
+
+    // The request message for removing an image (or recording) from the image repository
+    message RemoveImageRequest {
+        // The image identifier of the image which should be removed
+        string imageIdentifier = 1;
+    }
+
+    // The response message for removing an image from the list
+    message RemoveImageReply {
+      // A boolean value indicating whether the removal was successful
+      bool successful = 1;
+    }
+
+// region SaveImage
+
+    // The request message for saving an image to a file on the local hard disk
+    message SaveImageRequest {
+        // The image identifier of the image which should be saved
+        string imageIdentifier = 1; 
+        // The path where the image should be saved
+        string filePath = 2;
+    }
+
+    // The response message for getting all available measurements
+    message SaveImageReply {
+      bool successful = 1;
+    }
+
+// region ReadImage
+
+    // The available image request types
+    enum ImageRequestTypeID {
+        // An unknown image request
+        UNKNOWN_IMAGE_REQUEST_TYPE = 0;
+        // Get all available frames of the image
+        ALL_FRAMES = 1;
+        // Get a single frame of the image
+        SINGLE_FRAME = 2;
+    }
+
+    // The request message for getting all available images (including measurements)
+    message ReadImageRequest {
+        // The image identifier of the image which should be read
+        string imageIdentifier = 1;
+        // The image request type (e.g. single frame, all frames etc.)
+        ImageRequestTypeID requestType = 2;
+        // The index of the frame which should be read. Please note, this field will be ignored if all frames should be read
+        int64 frameIndex = 3;
+        // A boolean value indicating whether the image should contain meta data. 
+        // Please note, reading the image data with meta-data could have impact on the execution performance.
+        bool withMetaData = 4;
+    }
+
+    // The response message for getting all available measurements
+    message ReadImageReply {
+      // A boolean value indicating whether the reading was successful
+      bool successful = 1;
+      // The image frame data
+      tokupic.common.ImageFrame Frame = 2;
+    }
+
+// region GetImages
+
+    // The request message for getting all available images (including measurements) from the 
+    // TOKUPIC image repository.
+    message GetImagesRequest {
+    }
+
+    // The response message for getting all available images (including measurements) from the
+    // TOKUPIC image repository.
+    message GetImagesReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // Represents the image information (e.g. image identifier, image location etc.)
+      repeated tokupic.common.TokuImage Images = 2;
+    }
+
+// region StopAcquisition
+
+    // The request message for stopping the image acquisition (record, snap or live) for a specific camera device
+    message StopAcquisitionRequest {
+        // The device identifier of the device which should be stopped
+        string deviceIdentifier = 1;
+    }
+
+    // The response message after stopping the acquisition
+    message StopAcquisitionReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }
+
+// region StopAllAcquisitions
+
+    // The request message for stopping the acquisition (record, snap or live) for all available camera devices.
+    message StopAllAcquisitionsRequest {
+    }
+
+    // The response message after stopping the acquisition (record, snap or live) for all available camera devices.
+    message StopAllAcquisitionsReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }
+
+// region StartLive
+
+    // The request message for starting the live acquisition for a specific camera device
+    message StartLiveRequest {
+        // The device identifier of the device which should start the live acquisition
+        string deviceIdentifier = 1;
+    }
+
+    // The response message after staring the live acquisition for a specific camera device
+    message StartLiveReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }
+
+// region StreamLive
+
+    // The request message for starting the live acquisition and streaming the camera frames of a specific camera device
+    message StreamLiveRequest {
+        // The device identifier of the device which should start the live acquisition (and stream data)
+        string deviceIdentifier = 1;
+        // A boolean value indicating whether the image should contain meta data as well. 
+        // Please note including the meta-data could have impact on the execution performance.
+        bool withMetaData = 2;
+    }
+
+    // The response message after staring the live acquisition and streaming the camera frames of a specific camera device
+    message StreamLiveReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The image frame data (with optional meta-data)
+      tokupic.common.ImageFrame Frame = 2;
+    }
+
+// region StartSnap
+
+    // The request message for starting a snap operation (single image acquisition) of a specific camera device
+    message StartSnapRequest {
+        // The device identifier of the device which should start the snap
+        string deviceIdentifier = 1;
+    }
+
+    // The response message after starting a snap (single image acquisition) of a specific camera device
+    message StartSnapReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The image identifier of the image which will be acquired. The image identifier can be used later on to load the image
+      // from the image repository. Please note that once the command has been executed, the actual acquisition is not yet complete. 
+      // It may happen that the image is not yet available.
+      string imageIdentifier = 2;
+    }
+
+// region Snap
+
+  // The request message for running a snap operation of a specific camera device
+  message SnapRequest {
+      // The device identifier of the device which should execute the snap
+      string deviceIdentifier = 1;
+  }
+
+  // The response message for running a snap operation. The resonse will be returned when the snap operation is finished
+  message SnapReply {
+    // A boolean value indicating whether the operation was successful
+    bool successful = 1;
+    // The image identifier of the image which was acquired. The image identifier can be used later on to load the image
+    // from the image repository
+    string imageIdentifier = 2;
+  }    
+
+// region StartRecord
+
+    // The request message for starting a record operation of a specific camera device. 
+    // After the request, the gRPC call will return immediately.
+    message StartRecordRequest {
+        // The device identifier of the device which should start the record operation.
+        string deviceIdentifier = 1;
+    }
+
+    // The response message after starting the record operation of a specific camera device
+    message StartRecordReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The image identifier of the image which will be acquired. The image identifier can be used later on to load the image. 
+      // Please note that once the command has been executed, the actual acquisition is not yet complete. 
+      // It may happen that the image is not yet available.
+      string imageIdentifier = 2;
+    }
+
+// region Record
+
+    // The request message for running a record operation of a specific camera device
+    message RecordRequest {
+        // The device identifier of the device which should execute the record operation
+        string deviceIdentifier = 1;
+    }
+
+    // The response message after running a record operation. The resonse will be returned when the record operation is finished.
+    message RecordReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The image identifier of the image which was acquired. The image identifier can be used later on to load the image.
+      string imageIdentifier = 2;
+    }
+
+// region AcquireBackground
+
+    // The request message for acquiring a background image for a specific camera device 
+    message AcquireBackgroundRequest {
+        // The device identifier of the device which should acquire the background image
+        string deviceIdentifier = 1;
+    }
+
+    // The response message after acquiring the background image for a specific camera device
+    message AcquireBackgroundReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }
+
+// region AcquireShading
+
+    // The request message for acquiring a shading image for a specific camera device
+    message AcquireShadingRequest {
+      // The device identifier of the device which should acquire the shading image
+      string deviceIdentifier = 1;
+    }
+    
+    // The response message after acquiring the shading image for a specific camera device
+    message AcquireShadingReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }   
+    
+// region ChangedAcquisitionCorrection
+
+    // The request message for changing the acquisition correction of a specific camera device
+    message ChangeAcquisitionCorrectionRequest {
+        // The device identifier of the device for which the acquisition correction is to be changed
+        string deviceIdentifier = 1;
+        // A boolean value indicating whether the background correction should be used
+        bool useBackgroundCorrection = 2;
+        // A boolean value indicating whether the shading correction should be used
+        bool useShadingCorrection = 3;
+    }
+
+    // The response message after applying new acquisition correction
+    message ChangeAcquisitionCorrectionReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }   
+
+// region DeleteBackground
+
+    // The request message for deleting the background correction image of a specific camera device
+    message DeleteBackgroundRequest {
+        // The device identifier of the device for which the background correction is to be deleted.
+        string deviceIdentifier = 1;
+        // A boolean value indicating whether the shading correction should be deleted as well
+        bool deleteShadingAsWell = 2;
+    }
+
+    // The response message after deleting the background correction image of a specific camera device
+    message DeleteBackgroundReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }
+    
+// region DeleteShading
+
+    // The request message for deleting the shading correction image of a specific camera device
+    message DeleteShadingRequest {
+      // The device identifier of the device for which the shading correction is to be deleted.
+      string deviceIdentifier = 1;
+    }
+    
+    // The response message after deleting the shading correction image of a specific camera device
+    message DeleteShadingReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }    
+
+// region SetGeneralRecordingSettings
+
+    // The request message for changing the general recording settings of a specific camera device
+    message SetGeneralRecordingSettingsRequest {
+      // The device identifier of the device for which the general recording settings are to be changed
+      string deviceIdentifier = 1;
+      // The new general recording settings
+      GeneralRecordingSettings recordingSettings = 2;
+    }
+    
+    // The response message after applying new general recording settings
+    message SetGeneralRecordingSettingsReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }      
+
+// region GetGeneralRecordingSettings
+
+    // The request message for getting the current general recording settings of a specific camera device
+    message GetGeneralRecordingSettingsRequest {
+      // The device identifier of the device for which the general recording settings are to be retrieved
+      string deviceIdentifier = 1;
+    }
+    
+    // The response message after requesting the current general recording settings of a specific camera device.
+    message GetGeneralRecordingSettingsReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The current general recording settings which were requested.
+      GeneralRecordingSettings recordingSettings = 2;
+    }    
+    
+// region GetStopConditionSettings
+
+    // The request message for getting the current properties of a specific stop condition (defined via identifier) for a specific camera device
+    message GetStopConditionSettingsRequest {
+      // The device identifier of the device for which the stop condition settings are to be retrieved
+      string deviceIdentifier = 1;
+      // The stop condition identifier for which the current properties are to be retrieved 
+      string conditionIdentifier = 2;
+    }
+    
+    // The response message after requesting the current properties of a specific stop condition 
+    // (defined via identifier) for a specific camera device.
+    message GetStopConditionSettingsReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The current properties of the corresponding stop condition
+      repeated tokupic.common.UnitProperty conditionProperties = 2;
+    }  
+
+// region GetIntervalConditionSettings
+
+    // The request message for getting the current properties of a specific interval condition 
+    // (defined via identifier) for a specific camera device
+    message GetIntervalConditionSettingsRequest {
+      // The device identifier of the device for which the interval condition settings are to be retrieved
+      string deviceIdentifier = 1;
+      // The interval condition identifier for which the current properties are to be retrieved
+      string conditionIdentifier = 2;
+    }
+    
+    // The response message after requesting the current properties of a specific interval condition 
+    // (defined via identifier) for a specific camera device.
+    message GetIntervalConditionSettingsReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The current properties of the desired interval condition
+      repeated tokupic.common.UnitProperty conditionProperties = 2;
+    }  
+
+// region SetStopConditionSettings
+
+    // The request message for changing the properties of a desired recording stop condition for a corresponding camera device
+    message SetStopConditionSettingsRequest {
+      // The device identifier of the device for which the stop condition settings are to be changed
+      string deviceIdentifier = 1;
+      // The stop condition identifier for which the properties are to be changed
+      string conditionIdentifier = 2;
+      // The new properties of the desired stop condition
+      repeated tokupic.common.UnitPropertyChange conditionProperties = 3;
+    }
+    
+    // The response message after changing the properties of a desired recording stop condition (for a corresponding camera device)
+    message SetStopConditionSettingsReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }  
+
+// region SetIntervalConditionSettings
+
+    // The request message for changing the properties of a desired recording interval condition for a corresponding camera device
+    message SetIntervalConditionSettingsRequest {
+      // The device identifier of the device for which the interval condition settings are to be changed
+      string deviceIdentifier = 1;
+      // The interval condition identifier for which the properties are to be changed
+      string conditionIdentifier = 2;
+      // The new properties of the desired interval condition
+      repeated tokupic.common.UnitPropertyChange conditionProperties = 3;
+    }
+    
+    // The response message after changing the properties of a desired recording interval condition (for a corresponding camera device)
+    message SetIntervalConditionSettingsReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }  
+
+// region GetStopConditions
+
+    // The request message for getting the available recording stop conditions for a specific camera device
+    message GetStopConditionsRequest {
+        // The device identifier of the device for which the stop conditions are to be retrieved
+        string deviceIdentifier = 1;
+    }
+    
+    // The response message containing the available recording stop conditions for a specific camera device
+    message GetStopConditionsReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The available recording stop conditions
+      repeated ConditionInfo conditions = 2;
+    } 
+
+// region GetIntervalConditions
+
+    // The request message for getting the available recording interval conditions for a specific camera device
+    message GetIntervalConditionsRequest {
+        // The device identifier of the device for which the interval conditions are to be retrieved
+        string deviceIdentifier = 1;
+    }
+    
+    // The response message containing the available recording interval conditions
+    message GetIntervalConditionsReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The available recording interval conditions
+      repeated ConditionInfo conditions = 2;
+    } 
+  
+
+// TOKUPIC service for all acquisition related tasks
+service AcquisitionService {
+
+  // Get the current recording interval condition settings for a specific camera device. For detailed information about 
+  // the interval conditions in general, see the TOKUPIC documentation (e.g. context sensitive help)
+  rpc GetIntervalConditionSettings (GetIntervalConditionSettingsRequest) returns (GetIntervalConditionSettingsReply);
+
+  // This service method can be used in order to change the recording interval conditions for a specific camera device. 
+  // For detailed information about the interval conditions in general, see the TOKUPIC documentation (e.g. context sensitive help)
+  rpc SetIntervalConditionSettings (SetIntervalConditionSettingsRequest) returns (SetIntervalConditionSettingsReply);
+
+  // Get the current recording stop condition settings for a specific camera device. For detailed information about 
+  // the stop conditions in general, see the TOKUPIC documentation (e.g. context sensitive help)
+  rpc GetStopConditionSettings (GetStopConditionSettingsRequest) returns (GetStopConditionSettingsReply);
+
+  // This service method can be used in order to change the recording stop conditions for a specific camera device.
+  // For detailed information about the stop conditions in general, see the TOKUPIC documentation (e.g. context sensitive help)
+  rpc SetStopConditionSettings (SetStopConditionSettingsRequest) returns (SetStopConditionSettingsReply);
+
+  // Get the available recording stop conditions. TOKUPIC is based on a plug-in concept and thus the available stop conditions may vary.
+  // A call to this method will return all registered and available stop conditions.
+  rpc GetStopConditions (GetStopConditionsRequest) returns (GetStopConditionsReply);
+
+  // Get the available recording interval conditions. TOKUPIC is based on a plug-in concept and thus the available interval conditions may vary.
+  // A call to this method will return all registered and available interval conditions.
+  rpc GetIntervalConditions (GetIntervalConditionsRequest) returns (GetIntervalConditionsReply);
+
+  // Set the general recording settings for the corresponding camera device. For detailed information about the general recording settings,  
+  // see the TOKUPIC documentation (e.g. context sensitive help)
+  rpc SetGeneralRecordingSettings (SetGeneralRecordingSettingsRequest) returns (SetGeneralRecordingSettingsReply);
+
+  // Get the current general recording settings for the corresponding camera device. For detailed information about the general recording settings, 
+  // see the TOKUPIC documentation (e.g. context sensitive help)
+  rpc GetGeneralRecordingSettings (GetGeneralRecordingSettingsRequest) returns (GetGeneralRecordingSettingsReply);
+
+  // A call to this method will remove an image (or a recording) from the repository. The file on the hard disk will not be deleted. 
+  // However, if you remove an unsaved measurement from the repository, the file in the file system is also removed when the TOKUPIC 
+  // application is closed.
+  rpc RemoveImage (RemoveImageRequest) returns (RemoveImageReply);
+
+  // Read an image (or a recording) from the TOKUPIC image repository as data stream (image data with optional meta-data)
+  rpc ReadImage (ReadImageRequest) returns (stream ReadImageReply);
+
+  // Save a corresponding image (or a recording) from the TOKUPIC image repository as a file on the remote server. 
+  //The file extension defines which file format is used.
+  rpc SaveImage (SaveImageRequest) returns (SaveImageReply);
+
+  // In TOKUPIC, all images (including recordings) are maintained in a so called image repository. 
+  // A call to this method will return all available images from the repository.
+  rpc GetImages (GetImagesRequest) returns (GetImagesReply);
+
+  // Start live acquisition for the corresponding camera device. The call will return immediately 
+  // and will not wait for the live operation to finish.
+  rpc StartLive (StartLiveRequest) returns (StartLiveReply);
+
+  // Stop the acquisition (record, snap, live etc.) for the corresponding camera device
+  rpc StopAcquisition (StopAcquisitionRequest) returns (StopAcquisitionReply);
+
+  // Stop the acquisition (record, snap, live etc.) for the corresponding camera device
+  rpc StopAllAcquisitions (StopAllAcquisitionsRequest) returns (StopAllAcquisitionsReply);
+
+  // Stream live data from the corresponding camera device. The image data with optional meta-data will be return. 
+  // If the current camera device in TOKUPIC is configured to apply acquisition filters or image corrections (e.g. background, shading etc.), 
+  // the modified image data will be returned.
+  rpc StreamLive (StreamLiveRequest) returns (stream StreamLiveReply);
+
+  // Acquire a background correction image for the corresponding camera device. 
+  // The call will return when the background image was acquired or the operation was cancelled.
+  rpc AcquireBackground (AcquireBackgroundRequest) returns (AcquireBackgroundReply);
+
+  // Delete the background correction image (if available) for the corresponding camera device.
+  rpc DeleteBackground (DeleteBackgroundRequest) returns (DeleteBackgroundReply);
+
+  // Acquire a shading correction image for the corresponding camera device. 
+  // The call will return when the shading image was acquired or the operation was cancelled.
+  rpc AcquireShading (AcquireShadingRequest) returns (AcquireShadingReply);
+
+  // Delete the shading correction image for the corresponding camera device.
+  rpc DeleteShading (DeleteShadingRequest) returns (DeleteShadingReply);  
+
+  // Change the acquisition correction settings for a specific camera device.
+  rpc ChangeAcquisitionCorrection (ChangeAcquisitionCorrectionRequest) returns (ChangeAcquisitionCorrectionReply);  
+
+  // Start the recording for a single frame - also known as "snap" for the corresponding camera device. 
+  // The call will return immediately and will not wait for the recording to finish.
+  rpc StartSnap (StartSnapRequest) returns (StartSnapReply);
+
+  // Start recording for the corresponding camera device. 
+  // The call will return immediately and will not wait for the recording to finish.
+  rpc StartRecord (StartRecordRequest) returns (StartRecordReply);
+
+  // Executes a recording for the corresponding camera device. 
+  //The call will return when the recording is finished.
+  rpc Record (RecordRequest) returns (RecordReply);
+
+  // Execute a single image recording for the corresponding camera device. 
+  // The call will return when the recording is finished
+  rpc Snap (SnapRequest) returns (SnapReply);  
+
+}

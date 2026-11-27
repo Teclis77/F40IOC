@@ -1,0 +1,207 @@
+﻿// Copyright 2025 Hamamatsu Photonics Deutschland GmbH
+// Version 1.0
+// Author: Markus Roming
+// gRPC common module shared in all service modules for TOKUPIC 
+
+
+syntax = "proto3";
+option csharp_namespace = "HPD.TokuPic.Service.Proto";
+import "google/protobuf/timestamp.proto";
+package tokupic.common;
+
+// region Devices
+
+    // Represents a device
+    message Device {
+        // The device identifier
+        string identifier = 1;
+        // The device model name
+        string model = 2;
+        // The device serial number
+        string serial = 3;
+        // A boolean value indicating whether the device is a camera
+        bool isCamera = 4;
+    }
+
+    // Represents a camera
+    message Camera {
+        // The camera identifier
+        string identifier = 1;
+        // The camera model name
+        string model = 2;
+        // The camera serial number
+        string serial = 3;
+    }
+
+// region General
+
+    // Represents an audit level
+    enum AuditLevelID {
+        // The audit level is unknown
+        UNKNOWN_AUDIT_LEVEL = 0;
+        // The audit level is informational
+        INFO = 1;
+        // The audit level is a warning
+        WARNING = 2;
+        // The audit level is an error
+        ERROR = 3;
+    }
+    
+    // The image data type
+    enum DataTypeID {
+        // The data type is unknown
+        UNKNOWN_DATA_TYPE = 0;
+        // The data type is a memory block
+        MEMORYBLOCK = 1;
+        // The data type is a byte
+        BYTE = 2;
+        // The data type is an unsigned short
+        UINT16 = 3;
+        // The data type is an integer
+        INT32 = 4;
+        // The data type is a double
+        DOUBLE = 5;
+        // The data type is an RGB image (8 bit per channel)
+        RGB8 = 6;
+        // The data type is an RGB image (16 bit per channel)
+        RGB16 = 7;
+        // The data type is a single
+        SINGLE = 8;
+    }
+
+    // The unit property type
+    enum UnitPropertyTypeID {
+        // The unit property type is unknown
+        UNKNOWN_PROPERTY_TYPE = 0;
+        // The unit property type is a floating point
+        FLOATINGPOINT = 1;
+        // The unit property type is a text
+        TEXT = 2;
+        // The unit property type is an integer
+        INTEGER = 3;
+        // The unit property type is a boolean
+        BOOLEAN = 4;
+        // The unit property type is a time
+        TIME = 5;
+        // The unit property type is a list
+        LIST = 6;
+    }
+    
+    // Represents a choice item (in a choice list of a unit property)
+    message ChoiceItem {
+        // The friendly name of the choice item
+        string friendlyName = 1;
+        // The description of the choice item
+        string description = 2;
+        // The value of the choice item as a culture invariant string
+        string valueAsString = 3;
+        // The boolean value indicating whether the choice item is selected
+        bool isSelected = 4;
+        // The boolean value indicating whether the choice item is checked
+        bool isChecked = 5;
+    }
+
+    // Represents the optional constraints of a unit property
+    message PropertyConstraints {
+        // The minimum value of the property as a cuture invariant string
+        string minAsString = 1;
+        // The maximum value of the property as a cuture invariant string
+        string maxAsString = 2;
+    }
+    
+    // Represents a command
+    message UnitCommand {
+        // The command identifier
+        string identifier = 1;
+        // Indicates whether the command is enabled
+        bool isEnabled = 2;
+        // Indicates whether the command is defined as asynchronous operation
+        bool isAsync = 3;
+        // The friendly name of the command
+        string friendlyName = 4;
+        // A command description
+        string description = 5;
+        // A boolean value indicating whether the command is running
+        bool isRunning = 6;
+    }
+
+    // Represents an object for a unit property change
+    message UnitPropertyChange {
+        // The property identifier
+        string identifier = 1;
+        // The new value of the property as a culture invariant string
+        string valueAsString = 2;
+    }
+
+    // Represents a single property
+    message UnitProperty {
+        // The property identifier
+        string identifier = 1;
+        // The friendly name of the property
+        string friendlyName = 2;
+        // The description of the property
+        string description = 3;
+        // The unit of the property (could be empty if no unit is defined)
+        string unit = 4;
+        // Indicates whether the property is enabled
+        bool isEnabled = 5;
+        // The value of the property as a culture invariant string
+        string valueAsString = 6;
+        // The type of the property
+        UnitPropertyTypeID propertyType = 7;
+        // The optional constraints of the property
+        PropertyConstraints constraints = 8;
+        // The list of choices of the property (if available)
+        repeated ChoiceItem choiceList = 9;
+    }
+
+    // Represents an image of the TOKUPIC image repository (could be a single frame image or a sequence of frames). 
+    //Furthermore, the object could represent a loaded image from the hard disk (in the image repository) or a recording.
+    message TokuImage {
+        // The image identifier
+        string identifier = 1;
+        // The friendly name of the image
+        string friendlyName = 2;
+        // The location of the image (on the server side)
+        string location = 3;
+        // Indicates whether the image is a measurement
+        bool isMeasurement = 4;
+        // Indicates whether the measurement is still in progress
+        bool isMeasurementInProgress = 5;
+        // The number of frames in the sequence (1 if it is a single frame image)
+        int64 frameCount = 6;
+    }
+
+    // Represents a meta data section (with key value pairs)
+    message MetaDataSection {
+        // The section data (key/value pairs)
+        map<string, string> sectionData = 1;
+    }
+
+    // Represents an image frame
+    message ImageFrame {
+      // The image data
+      bytes image = 1;
+      // The frame width
+      int32 width = 2;
+      // The frame height
+      int32 height = 3;
+      // The frame size in bytes
+      int64 size = 4;
+      // The number of bytes per pixel
+      int32 bytesPerPixel = 5;
+      // The frame data type (e.g. unsigned short, integer, byte etc.)
+      tokupic.common.DataTypeID dataType = 6;
+      // The frame time stamp
+      google.protobuf.Timestamp frameTimeStamp = 7;
+      // The scaling unit in X direction
+      string scalingUnitX = 8;
+      // The scaling unit in Y direction
+      string scalingUnitY = 9;
+      // The scaling data (e.g. pixel to wavelength) in X direction
+      repeated double scalingX = 10;
+      // The scaling data (e.g. pixel to wavelength) in Y direction
+      repeated double scalingY = 11;
+      // The optional meta-data of the current frame
+      map<string, MetaDataSection> metaData = 12;
+    }

@@ -1,0 +1,445 @@
+#################################################
+# ###                                       ### #
+# ### EPICS Database for F40                ### #
+# ### Device support: devF40 (libcurl)      ### #
+# ###                                       ### #
+# ### author: D. Hampai - M. Montis         ### #
+# ###                                       ### #
+# ### Ref 1.0; 2026-11-26                   ### #
+#################################################
+#
+# Macro:
+#   $(DETECTOR)  = IOC prefix (es. f40_1)
+#   $(CARD)      = numero scheda (es. 1)
+#   $(AXIS)      = asse (es. 1)
+#
+# INP/OUT format: @F40 [METHOD] endpoint [json_key]
+#
+
+#################################################
+# Identificazione
+#################################################
+
+record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):type") {
+    field(DESC, "Detector type (2=image/file)")
+    field(VAL,  "2")
+    field(PINI, "YES")
+}
+
+record(stringin, "$(DETECTOR):model") {
+    field(DESC, "Detector model")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /device/model")
+    field(SCAN, "Passive")
+    field(PINI, "YES")
+}
+
+record(stringin, "$(DETECTOR):serial") {
+    field(DESC, "Detector serial number")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /device/serial")
+    field(SCAN, "Passive")
+    field(PINI, "YES")
+}
+
+record(stringin, "$(DETECTOR):device_id") {
+    field(DESC, "Detector device identifier")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /device/id")
+    field(SCAN, "Passive")
+    field(PINI, "YES")
+}
+
+#################################################
+# Diagnostica server Python HTTP
+#################################################
+
+record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):snl_status") {
+    field(DESC, "HTTP server version")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /diag/version")
+    field(SCAN, "30 second")
+    field(PINI, "YES")
+}
+
+record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):srv_uptime") {
+    field(DESC, "HTTP server uptime")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /diag/uptime")
+    field(SCAN, "30 second")
+    field(PINI, "YES")
+}
+
+record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):srv_requests") {
+    field(DESC, "HTTP server total requests")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /diag/requests")
+    field(SCAN, "30 second")
+    field(PREC, "0")
+}
+
+record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):srv_errors") {
+    field(DESC, "HTTP server error count")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /diag/errors")
+    field(SCAN, "30 second")
+    field(PREC, "0")
+}
+
+record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):srv_last_error") {
+    field(DESC, "HTTP server last error")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /diag/last_error")
+    field(SCAN, "30 second")
+}
+
+record(bi, "$(DETECTOR)_$(CARD)_$(AXIS):tokupic_ok") {
+    field(DESC, "TOKUPIC reachable")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /diag/tokupic_ok")
+    field(SCAN, "30 second")
+    field(ZNAM, "Offline")
+    field(ONAM, "Online")
+    field(ZSV,  "MAJOR")
+    field(OSV,  "NO_ALARM")
+    field(PINI, "YES")
+}
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqsnl") {
+    field(DESC, "Request server diagnostics")
+    field(VAL,  "0")
+}
+
+#################################################
+# Busy (scritto dal sequencer scan)
+#################################################
+
+record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):busy") {
+    field(DESC, "Detector busy (from sequencer)")
+    field(VAL,  "1")
+    field(PINI, "YES")
+}
+
+#################################################
+# Status (trigger export dal sequencer scan)
+#################################################
+
+record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):status") {
+    field(DESC, "Export trigger (1=export)")
+    field(VAL,  "0")
+    field(PINI, "YES")
+}
+
+#################################################
+# Tempo di acquisizione
+#################################################
+
+record(ao, "$(DETECTOR)_$(CARD)_$(AXIS):settime") {
+    field(DESC, "Set integration time (ms)")
+    field(DTYP, "F40")
+    field(OUT,  "@F40 POST /property/Integration Time value")
+    field(VAL,  "300")
+    field(EGU,  "ms")
+    field(PREC, "0")
+    field(HOPR, "10000")
+    field(LOPR, "1")
+}
+
+record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):gettime") {
+    field(DESC, "Current integration time (ms)")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /property/Integration Time value")
+    field(SCAN, "Passive")
+    field(EGU,  "ms")
+    field(PREC, "0")
+    field(PINI, "YES")
+}
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqgettime") {
+    field(DESC, "Request get integration time")
+    field(VAL,  "0")
+    field(FLNK, "$(DETECTOR)_$(CARD)_$(AXIS):gettime")
+}
+
+#################################################
+# Modalità acquisizione
+#################################################
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):acq_mode") {
+    field(DESC, "Acquisition mode")
+    field(VAL,  "0")
+    field(PINI, "YES")
+    field(ZNAM, "Snap")
+    field(ONAM, "Record")
+}
+
+record(ao, "$(DETECTOR)_$(CARD)_$(AXIS):num_frames") {
+    field(DESC, "Number of frames (record mode)")
+    field(VAL,  "10")
+    field(PINI, "YES")
+    field(HOPR, "10000")
+    field(LOPR, "1")
+    field(PREC, "0")
+}
+
+#################################################
+# Acquisizione
+#################################################
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqstart") {
+    field(DESC, "Request start acquisition")
+    field(VAL,  "0")
+}
+
+# Trigger snap interno (usato dal sequencer)
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):do_snap") {
+    field(DESC, "Internal: trigger snap")
+    field(DTYP, "F40")
+    field(OUT,  "@F40 POST /snap")
+    field(VAL,  "0")
+}
+
+# Stato snap asincrono
+record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):snap_status") {
+    field(DESC, "Snap status (running/done:id)")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /snap/status")
+    field(SCAN, "1 second")
+}
+
+record(bi, "$(DETECTOR)_$(CARD)_$(AXIS):snap_running") {
+    field(DESC, "Snap in progress")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /diag/snap_running")
+    field(SCAN, "1 second")
+    field(ZNAM, "Done")
+    field(ONAM, "Running")
+}
+
+# Trigger remove interno
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):do_remove") {
+    field(DESC, "Internal: remove last measurement")
+    field(DTYP, "F40")
+    field(OUT,  "@F40 POST /remove/last")
+    field(VAL,  "0")
+}
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqready") {
+    field(DESC, "Request ready check")
+    field(VAL,  "0")
+    field(FLNK, "$(DETECTOR)_$(CARD)_$(AXIS):ready")
+}
+
+record(bi, "$(DETECTOR)_$(CARD)_$(AXIS):ready") {
+    field(DESC, "Acquisition ready")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /ready/any ready")
+    field(SCAN, "Passive")
+    field(ZNAM, "Not ready")
+    field(ONAM, "Ready")
+}
+
+#################################################
+# Dati e file
+#################################################
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqdata") {
+    field(DESC, "Request data")
+    field(VAL,  "0")
+}
+
+record(waveform, "$(DETECTOR)_$(CARD)_$(AXIS):data") {
+    field(DESC, "Image data (UINT16 flat array)")
+    field(NELM, "1048576")
+    field(FTVL, "USHORT")
+}
+
+record(stringout, "$(DETECTOR)_$(CARD)_$(AXIS):dataout") {
+    field(DESC, "Output file path")
+    field(VAL,  "")
+    field(PINI, "YES")
+}
+
+record(stringout, "$(DETECTOR)_$(CARD)_$(AXIS):filepath") {
+    field(DESC, "Session save path")
+    field(VAL,  "")
+    field(PINI, "YES")
+}
+
+# Ultimo image identifier (letto dal server)
+record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):last_image_id") {
+    field(DESC, "Last acquired image identifier")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /diag/last_image")
+    field(SCAN, "Passive")
+}
+
+#################################################
+# Reset
+#################################################
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqreset") {
+    field(DESC, "Request reset")
+    field(DTYP, "F40")
+    field(OUT,  "@F40 POST /stop_all")
+    field(VAL,  "0")
+}
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reset") {
+    field(DESC, "Reset status")
+    field(VAL,  "0")
+}
+
+#################################################
+# Enable
+#################################################
+
+record(ao, "$(DETECTOR)_$(CARD)_$(AXIS):enable") {
+    field(DESC, "Enable detector")
+    field(DTYP, "F40")
+    field(OUT,  "@F40 POST /property/Is Active value")
+    field(VAL,  "1")
+    field(PREC, "0")
+}
+
+record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):enable_status") {
+    field(DESC, "Enable status reply")
+    field(VAL,  "enabled")
+    field(PINI, "YES")
+}
+
+#################################################
+# Monitoring temperature
+#################################################
+
+record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):fpga_temp") {
+    field(DESC, "FPGA temperature")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /property/FPGA Temperature value")
+    field(SCAN, "30 second")
+    field(EGU,  "degC")
+    field(PREC, "2")
+    field(PINI, "YES")
+}
+
+record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):board_temp") {
+    field(DESC, "Board temperature")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /property/Board Temperature value")
+    field(SCAN, "30 second")
+    field(EGU,  "degC")
+    field(PREC, "2")
+    field(PINI, "YES")
+}
+
+record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):gain_mode") {
+    field(DESC, "Gain mode")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /property/Gain Mode value")
+    field(SCAN, "Passive")
+    field(PINI, "YES")
+}
+
+record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):binning") {
+    field(DESC, "Binning mode")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /property/Binning Mode value")
+    field(SCAN, "Passive")
+    field(PINI, "YES")
+}
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):req_temp") {
+    field(DESC, "Request temperature update")
+    field(VAL,  "0")
+    field(FLNK, "$(DETECTOR)_$(CARD)_$(AXIS):fpga_temp")
+}
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):req_diag") {
+    field(DESC, "Request diagnostics update")
+    field(VAL,  "0")
+    field(FLNK, "$(DETECTOR)_$(CARD)_$(AXIS):snl_status")
+}
+
+#################################################
+# Abort e stato acquisizione
+#################################################
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqabort") {
+    field(DESC, "Abort acquisition wait")
+    field(VAL,  "0")
+}
+
+record(mbbi, "$(DETECTOR)_$(CARD)_$(AXIS):acq_status") {
+    field(DESC, "Acquisition status")
+    field(VAL,  "0")
+    field(ZRVL, "0") field(ZRST, "Idle")
+    field(ONVL, "1") field(ONST, "Acquiring")
+    field(TWVL, "2") field(TWST, "Done")
+    field(THVL, "3") field(THST, "Error")
+    field(THSV, "MAJOR")
+}
+
+#################################################
+# Trasferimento file
+#################################################
+
+# Transfer filepath e dataout sono le stesse PV di dataout e filepath
+# Il sequencer le legge e le manda via POST /transfer
+
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):do_transfer") {
+    field(DESC, "Trigger file transfer")
+    field(VAL,  "0")
+}
+
+#################################################
+# Record per integrazione con scan sequencer
+# Mapping: detector_command = [reqstart,reqdata,data,reqready,ready,type,busy,dataout,filepath]
+#################################################
+
+# reqdata (1) — non usato per F40, placeholder
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqdata") {
+    field(DESC, "Req data (unused)")
+    field(VAL,  "0")
+}
+
+# data (2) — non usato per F40, placeholder
+record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):data") {
+    field(DESC, "Data (unused)")
+    field(VAL,  "0")
+}
+
+# reqready (3) — richiede ready check (non usato, sempre 0)
+record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqready") {
+    field(DESC, "Req ready (unused)")
+    field(VAL,  "0")
+}
+
+# ready (4) — F40 sempre pronto quando non in acquisizione
+# 1=pronto, 0=non pronto
+record(bi, "$(DETECTOR)_$(CARD)_$(AXIS):ready") {
+    field(DESC, "F40 ready")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /ready/any ready")
+    field(SCAN, "Passive")
+    field(ZNAM, "Not Ready")
+    field(ONAM, "Ready")
+    field(VAL,  "1")
+}
+
+# type (5) — tipo rivelatore (2=integratore, usato dal scan)
+record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):type") {
+    field(DESC, "Detector type")
+    field(VAL,  "2")
+    field(PINI, "YES")
+}
+
+# busy (6) — 1=occupato durante acquisizione
+record(bi, "$(DETECTOR)_$(CARD)_$(AXIS):busy") {
+    field(DESC, "F40 busy")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /diag/snap_running busy")
+    field(SCAN, "Passive")
+    field(ZNAM, "Idle")
+    field(ONAM, "Busy")
+    field(VAL,  "0")
+}

@@ -1,0 +1,310 @@
+# #################################################
+# ### StreamDevice protocol for F40 HTTP server ###
+# ### Server: 192.168.149.110:8088              ###
+# ### Ref 1.4; 2026-11-24                       ###
+# #################################################
+#
+# Risposta HTTP (6 righe da skippare):
+#   HTTP/1.0 200 OK
+#   Server: BaseHTTP Python/3.15.2
+#   Date: ...
+#   Content-Type: application/json
+#   Content-Length: N
+#   \r   (riga vuota)
+#   {JSON body}
+#
+# JSON body esempio:
+#   {"success": true, "identifier": "IntegrationTime", "value": "500", "unit": "ms"}
+#
+
+Terminator    = LF;
+ReplyTimeout  = 10000;
+ReadTimeout   = 10000;
+WriteTimeout  = 5000;
+MaxInput      = 4096;
+ExtraInput    = Ignore;
+
+# Macro per skippare i 6 header HTTP
+# (non esiste macro in StreamDevice, quindi si ripete)
+
+# ---------------------------------------------------------------------------
+# GET /device → {"success": true, "identifier": "Chain_4253280470", "model": "F40", "serial": "4253280470"}
+# ---------------------------------------------------------------------------
+# GET /snap/status → "running\n" o "done\n"
+checksnap {
+    out "GET /snap/status HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%{running|done}";
+}
+
+# GET /diag/last_image → "Measurement_1_XXX\n"
+get_last_image {
+    out "GET /diag/last_image HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%39[^\n]";
+}
+
+# POST /remove/last — rimuove ultima misura acquisita
+remove_last {
+    out "POST /remove/last HTTP/1.0\r\nHost: 192.168.149.110:8088\r\nContent-Length: 0\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+}
+
+getdevice_id {
+    out "GET /device HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^,], %*[^:]: \"%39[^\"]\"";
+}
+
+getdevice_model {
+    out "GET /device HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^,], %*[^,], %*[^:]: \"%39[^\"]\"";
+}
+
+getdevice_serial {
+    out "GET /device HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^,], %*[^,], %*[^,], %*[^:]: \"%39[^\"]\"";
+}
+
+# ---------------------------------------------------------------------------
+# GET /ping
+# ---------------------------------------------------------------------------
+# GET /ping → legge uptime come stringa diagnostica
+# JSON: {"success":true,"server_version":"1.0","uptime":"0h01m23s",
+#        "requests":42,"errors":0,"last_error":"","tokupic_ok":true,"device_id":"Chain_..."}
+# snl_status mostra: "OK up=0h01m23s req=42 err=0"
+# in caso di errore: "ERR: <last_error>"
+# GET /diag/version → "1.0\n"
+getping {
+    out "GET /diag/version HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%39[^\n]";
+}
+
+# GET /diag/uptime → "0h05m23s\n"
+getping_uptime {
+    out "GET /diag/uptime HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%39[^\n]";
+}
+
+# GET /diag/requests → "42\n"
+getping_requests {
+    out "GET /diag/requests HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%d";
+}
+
+# GET /diag/errors → "0\n"
+getping_errors {
+    out "GET /diag/errors HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%d";
+}
+
+# GET /diag/tokupic_ok → "1\n" o "0\n"
+getping_tokupic {
+    out "GET /diag/tokupic_ok HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%{0|1}";
+}
+
+# GET /diag/last_error → "none\n" oppure messaggio errore
+getping_last_error {
+    out "GET /diag/last_error HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%39[^\n]";
+}
+
+# ---------------------------------------------------------------------------
+# GET /property/IntegrationTime
+# JSON: {"success": true, "identifier": "IntegrationTime", "value": "500", "unit": "ms"}
+# Strategia: salta tutto fino a "value": " poi legge il numero
+# ---------------------------------------------------------------------------
+get_integration_time {
+    out "GET /property/IntegrationTime HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^v]value\": \"%f\"";
+}
+
+# ---------------------------------------------------------------------------
+# POST /property/IntegrationTime
+# ---------------------------------------------------------------------------
+set_integration_time {
+    out "POST /property/IntegrationTime HTTP/1.0\r\nHost: 192.168.149.110:8088\r\nContent-Type: application/json\r\nContent-Length: 25\r\n\r\n{\"value\":\"%g\"}";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+}
+
+# ---------------------------------------------------------------------------
+# GET /property/FpgaTemperature
+# ---------------------------------------------------------------------------
+get_fpga_temp {
+    out "GET /property/FpgaTemperature HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^v]value\": \"%f\"";
+}
+
+# ---------------------------------------------------------------------------
+# GET /property/BoardTemperature
+# ---------------------------------------------------------------------------
+get_board_temp {
+    out "GET /property/BoardTemperature HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^v]value\": \"%f\"";
+}
+
+# ---------------------------------------------------------------------------
+# POST /property/IsActive  (bo record: 0=False, 1=True)
+# ---------------------------------------------------------------------------
+set_active {
+    out "POST /property/IsActive HTTP/1.0\r\nHost: 192.168.149.110:8088\r\nContent-Type: application/json\r\nContent-Length: 17\r\n\r\n{\"value\":\"%{False|True}\"}";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+}
+
+# ---------------------------------------------------------------------------
+# POST /snap
+# ---------------------------------------------------------------------------
+snap {
+    out "POST /snap HTTP/1.0\r\nHost: 192.168.149.110:8088\r\nContent-Length: 0\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+}
+
+# ---------------------------------------------------------------------------
+# POST /stop
+# ---------------------------------------------------------------------------
+stopacq {
+    out "POST /stop HTTP/1.0\r\nHost: 192.168.149.110:8088\r\nContent-Length: 0\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+}
+
+# ---------------------------------------------------------------------------
+# GET /ready/last
+# JSON: {"success": true, "ready": true, "image_id": "..."}
+# Legge "ready": true(1) o false(0)
+# ---------------------------------------------------------------------------
+checkready {
+    out "GET /ready/any HTTP/1.0\r\nHost: 192.168.149.110:8088\r\n\r\n";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^,], %*[^:]: %{false|true}";
+}
+
+# ---------------------------------------------------------------------------
+# POST /save
+# ---------------------------------------------------------------------------
+saveimg {
+    out "POST /save HTTP/1.0\r\nHost: 192.168.149.110:8088\r\nContent-Type: application/json\r\nContent-Length: 44\r\n\r\n{\"image_id\":\"last\",\"file_path\":\"%39s\"}";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+    in  "%*[^\n]";
+}

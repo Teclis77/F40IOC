@@ -1,0 +1,389 @@
+//#################################################
+//# ###                                       ### #
+//# ### EPICS SNL Routines for                ### #
+//# ### F40 Detector (TOKUPIC/HTTP)           ### #
+//# ###                                       ### #
+//# ### author: D. Hampai - M. Montis         ### #
+//# ###                                       ### #
+//# ### Ref 1.4; 2026-11-26                   ### #
+//#################################################
+
+program sncf40IOC
+
+%{
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <time.h>
+#include <sys/stat.h>
+#include <errno.h>
+
+static FILE *log_file;
+}%
+
+option +r;
+
+/*=================== PV Declarations =========================*/
+
+string output_path;
+assign output_path to "{user}_{card}_{axis}:filepath";
+monitor output_path;
+
+string name_file;
+assign name_file to "{user}_{card}_{axis}:dataout";
+monitor name_file;
+
+int num_export;
+assign num_export to "{user}_{card}_{axis}:status";
+monitor num_export;
+
+int detector_type;
+assign detector_type to "{user}_{card}_{axis}:type";
+monitor detector_type;
+
+int req_snl;
+assign req_snl to "{user}_{card}_{axis}:reqsnl";
+monitor req_snl;
+
+int tokupic_ok;
+assign tokupic_ok to "{user}_{card}_{axis}:tokupic_ok";
+monitor tokupic_ok;
+
+/* Trigger esterno (dal sequencer scan) */
+int req_start;
+assign req_start to "{user}_{card}_{axis}:reqstart";
+monitor req_start;
+
+/* Abort: forza uscita dal wait (acquisizione NOT done) */
+int req_abort;
+assign req_abort to "{user}_{card}_{axis}:reqabort";
+monitor req_abort;
+
+/* Stato acquisizione: 0=idle 1=acquiring 2=done 3=error */
+int acq_status;
+assign acq_status to "{user}_{card}_{axis}:acq_status";
+
+/* Trigger snap interno StreamDevice */
+int do_snap;
+assign do_snap to "{user}_{card}_{axis}:do_snap";
+
+/* Trigger remove interno StreamDevice */
+int do_remove;
+assign do_remove to "{user}_{card}_{axis}:do_remove";
+
+/* Trigger trasferimento file (via POST /transfer dopo snap) */
+int do_transfer;
+assign do_transfer to "{user}_{card}_{axis}:do_transfer";
+
+/* Ready: 1=pronto per nuova acquisizione, 0=occupato */
+int f40_ready;
+assign f40_ready to "{user}_{card}_{axis}:ready";
+
+/* Stato snap asincrono (0=done, 1=running) */
+int snap_running;
+assign snap_running to "{user}_{card}_{axis}:snap_running";
+monitor snap_running;
+
+/* Stato snap con image_id: "running" o "done:Measurement_X_..." */
+string snap_status;
+assign snap_status to "{user}_{card}_{axis}:snap_status";
+monitor snap_status;
+
+int req_ready;
+assign req_ready to "{user}_{card}_{axis}:reqready";
+
+int ready;
+assign ready to "{user}_{card}_{axis}:ready";
+monitor ready;
+
+int req_data;
+assign req_data to "{user}_{card}_{axis}:reqdata";
+
+int req_reset;
+assign req_reset to "{user}_{card}_{axis}:reqreset";
+monitor req_reset;
+
+int reset_status;
+assign reset_status to "{user}_{card}_{axis}:reset";
+monitor reset_status;
+
+int enable;
+assign enable to "{user}_{card}_{axis}:enable";
+monitor enable;
+
+double integration_time;
+assign integration_time to "{user}_{card}_{axis}:settime";
+monitor integration_time;
+
+int acq_mode;
+assign acq_mode to "{user}_{card}_{axis}:acq_mode";
+monitor acq_mode;
+
+int num_frames;
+assign num_frames to "{user}_{card}_{axis}:num_frames";
+monitor num_frames;
+
+string last_image_id;
+assign last_image_id to "{user}_{card}_{axis}:last_image_id";
+monitor last_image_id;
+
+char name_server[40];
+char full_save_path[256];
+char full_save_file[256];
+int timeout_count;
+int allready;
+int has_previous;
+
+/*=================== State Machine =========================*/
+
+ss f40_control {
+
+/*------- Init -------*/
+    state init {
+        when () {
+            printf("[F40] SNL started — user=%s card=%s axis=%s\n",
+                   macValueGet("user"),
+                   macValueGet("card"),
+                   macValueGet("axis"));
+            has_previous = 0;
+            f40_ready = 1;   /* Pronto all'avvio */
+            pvPut(f40_ready, SYNC);
+        } state idle
+    }
+
+/*------- Idle -------*/
+    state idle {
+
+        when (req_snl == 1) {
+            printf("[F40] Handshake\n");
+            req_snl = 0;
+            pvPut(req_snl, SYNC);
+        } state idle
+
+        when (req_reset == 1) {
+            printf("[F40] Reset\n");
+        } state do_reset
+
+        when (req_start == 1) {
+            printf("[F40] Start acquisition\n");
+            req_start = 0;
+            pvPut(req_start, SYNC);
+            acq_status = 1;  /* Acquiring */
+            pvPut(acq_status, SYNC);
+            f40_ready = 0;   /* Non pronto durante acquisizione */
+            pvPut(f40_ready, SYNC);
+        } state pre_acquire
+
+        when (num_export == 1) {
+            printf("[F40] Export data\n");
+        } state prep_export
+    }
+
+/*------- Reset -------*/
+    state do_reset {
+        when () {
+            pvPut(req_reset, SYNC);
+            epicsThreadSleep(1.0);
+            pvGet(reset_status, SYNC);
+            has_previous = 0;
+            printf("[F40] Reset done\n");
+            req_reset = 0;
+            pvPut(req_reset, SYNC);
+        } state idle
+    }
+
+/*------- Pre-acquisizione: rimuovi misura precedente -------*/
+/*  NOTA: il remove avviene solo se snap_running=0            */
+/*  (garantito perché arriviamo qui da wait_snap_done)        */
+    state pre_acquire {
+        when (has_previous == 1) {
+            printf("[F40] Removing previous: %s\n", last_image_id);
+            /* Verifica che snap sia davvero completato */
+            pvGet(snap_running, SYNC);
+            if (snap_running == 0) {
+                do_remove = 1;
+                pvPut(do_remove, SYNC);
+                epicsThreadSleep(1.0);
+                do_remove = 0;
+                pvPut(do_remove, SYNC);
+                has_previous = 0;
+            } else {
+                printf("[F40] WARNING: snap still running, skip remove\n");
+                has_previous = 0;
+            }
+        } state do_acquire
+
+        when (has_previous == 0) {
+            printf("[F40] No previous measurement\n");
+        } state do_acquire
+    }
+
+/*------- Acquisizione -------*/
+    state do_acquire {
+        when () {
+            pvGet(acq_mode, SYNC);
+            if (acq_mode == 0) {
+                printf("[F40] Snap\n");
+            } else {
+                printf("[F40] Record (%d frames)\n", num_frames);
+            }
+            ready = 0;
+            pvPut(ready, SYNC);
+            /* Triggera snap — risposta immediata, snap gira in background */
+            do_snap = 1;
+            pvPut(do_snap, SYNC);
+            epicsThreadSleep(0.3);
+            do_snap = 0;
+            pvPut(do_snap, SYNC);
+            timeout_count = 0;
+        } state wait_snap_running
+    }
+
+/*------- Attesa che snap parta (running) -------*/
+    state wait_snap_running {
+
+        when (req_abort == 1) {
+            printf("[F40] ABORT richiesto in wait_snap_running\n");
+            req_abort = 0;
+            pvPut(req_abort, SYNC);
+            acq_status = 3;  /* error */
+            pvPut(acq_status, SYNC);
+            has_previous = 0;
+        } state idle
+
+        /* Snap partito */
+        when (strcmp(snap_status, "running") == 0) {
+            printf("[F40] Snap running...\n");
+            timeout_count = 0;
+        } state wait_snap_done
+
+        /* Polling */
+        when (delay(5.0)) {
+            timeout_count++;
+            if (timeout_count > 3) {
+                printf("[F40] WARNING: snap non partito, timeout\n");
+                timeout_count = 0;
+                has_previous = 0;
+            }
+        } state wait_snap_running
+    }
+
+/*------- Attesa completamento snap asincrono -------*/
+    state wait_snap_done {
+
+        when (req_abort == 1) {
+            printf("[F40] ABORT richiesto in wait_snap_done\n");
+            req_abort = 0;
+            pvPut(req_abort, SYNC);
+            acq_status = 3;  /* error */
+            pvPut(acq_status, SYNC);
+            has_previous = 0;
+        } state idle
+
+        /* Snap completato con image_id valido */
+        when (strncmp(snap_status, "done:", 5) == 0 &&
+              strncmp(snap_status, "done:none", 9) != 0) {
+            strncpy(last_image_id, snap_status + 5, sizeof(last_image_id) - 1);
+            last_image_id[sizeof(last_image_id) - 1] = '\0';
+            pvPut(last_image_id, SYNC);
+            printf("[F40] Snap done: %s\n", last_image_id);
+            has_previous = 1;
+            /* Triggera trasferimento file via curl */
+            pvGet(output_path, SYNC);
+            pvGet(name_file, SYNC);
+            if (strlen(output_path) > 0 && strlen(name_file) > 0) {
+                char curl_cmd[512];
+                printf("[F40] Transfer: %s/%s\n", output_path, name_file);
+                sprintf(curl_cmd,
+                    "curl -s -X POST http://192.168.149.110:8088/transfer"
+                    " -H 'Content-Type: application/json'"
+                    " -d '{\"filepath\":\"%s\",\"dataout\":\"%s\"}' &",
+                    output_path, name_file);
+                system(curl_cmd);
+            } else {
+                printf("[F40] WARNING: filepath o dataout vuoti, skip transfer\n");
+            }
+            acq_status = 2;  /* done */
+            pvPut(acq_status, SYNC);
+            f40_ready = 1;   /* Pronto per nuova acquisizione */
+            pvPut(f40_ready, SYNC);
+            printf("[F40] Acquisition complete\n");
+        } state idle
+
+        /* Snap fallito (done:none) — TOKUPIC in recovery, aspetta */
+        when (strncmp(snap_status, "done:none", 9) == 0) {
+            printf("[F40] Snap failed (done:none) — waiting recovery...\n");
+            timeout_count = 0;  /* reset timeout per aspettare il recovery */
+        } state wait_snap_running
+
+        /* Polling ogni secondo */
+        when (delay(1.0)) {
+            timeout_count++;
+            printf("[F40] Waiting snap done... status=%s\n", snap_status);
+            if (timeout_count % 10 == 0) {
+                printf("[F40] Still waiting snap... %ds elapsed\n", timeout_count);
+            }
+        } state wait_snap_done
+    }
+
+/*------- Attesa ready (per compatibilità con sequencer scan) -------*/
+    state wait_ready {
+
+        when (allready == 1) {
+            printf("[F40] Acquisition complete\n");
+            allready = 0;
+        } state idle
+
+        when (delay(0.5)) {
+            req_ready = 1;
+            pvPut(req_ready, SYNC);
+            epicsThreadSleep(0.2);
+            pvGet(ready, SYNC);
+            if (ready == 1) {
+                allready = 1;
+            } else {
+                timeout_count++;
+                if (timeout_count > 20) {
+                    printf("[F40] WARNING: ready timeout\n");
+                    allready = 1;
+                    timeout_count = 0;
+                }
+            }
+        } state wait_ready
+    }
+
+/*------- Export Dati -------*/
+    state prep_export {
+        when () {
+            printf("[F40] Preparing export\n");
+            strcpy(name_server, macValueGet("server"));
+            sprintf(full_save_path, "/home/%s/%s",
+                    name_server, output_path);
+            printf("[F40] Save path: %s\n", full_save_path);
+        } state export_data
+    }
+
+    state export_data {
+        when () {
+            pvGet(name_file, SYNC);
+            sprintf(full_save_file, "%s/%s",
+                    full_save_path, name_file);
+            printf("[F40] TOKUPIC file : %s\n", name_file);
+            printf("[F40] Summary file : %s\n", full_save_file);
+
+            log_file = fopen(full_save_file, "w");
+            if (log_file == NULL) {
+                printf("[F40] ERROR: Cannot open %s: %s\n",
+                       full_save_file, strerror(errno));
+            } else {
+                fprintf(log_file, "%s\n", name_file);
+                fflush(log_file);
+                fclose(log_file);
+                printf("[F40] Summary written OK\n");
+            }
+            num_export = 0;
+            pvPut(num_export, SYNC);
+        } state idle
+    }
+}

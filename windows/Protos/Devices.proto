@@ -1,0 +1,227 @@
+﻿// Copyright 2025 Hamamatsu Photonics Deutschland GmbH
+// Version 1.0
+// Author: Markus Roming
+// gRPC device service module for TOKUPIC 
+
+syntax = "proto3";
+option csharp_namespace = "HPD.TokuPic.Service.Proto";
+package tokupic.devices;
+import "Common.proto";
+
+// region ExecuteDeviceCommand
+
+    enum ExecutionStateID {
+        // The execution state is unknown
+        UNKNOWN_EXECUTION_STATE = 0;
+        // The execution state is failed
+        COMMAND_FAILED = 1;
+        // The command was executed successfully
+        COMMAND_SUCCESSFUL = 2;
+        // The command is disabled and cannot be executed
+        COMMAND_DISABLED = 3;
+        // The requested command was not found
+        COMMAND_NOT_FOUND = 4;
+        // The command was executed and is running
+        ASYNC_COMMAND_STARTED = 5;
+    }
+
+    // The request message to execute a defined command of a specific device
+    message ExecuteDeviceCommandRequest {
+        // The device identifier of the device which should execute the command
+        string deviceIdentifier = 1;
+        // The command identifier of the command which should be executed
+        string commandIdentifier = 2;
+        // A boolean value indicating whether the command should be executed synchronously or asynchronously
+        bool waitForAsyncCompletion = 3;
+    }
+
+    // The response message after executing a command of a specific device
+    message ExecuteDeviceCommandReply {
+      // The execution state of the command
+      ExecutionStateID executionState = 1;
+    }
+
+// region GetDeviceCommands
+
+    // The request message to get all available commands of a specific device
+    message GetDeviceCommandsRequest {
+        // The device identifier of the device for which the commands are to be retrieved
+        string deviceIdentifier = 1;
+    }
+
+    // The response message containing information about the available commands
+    message GetDeviceCommandsReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The available commands
+      repeated tokupic.common.UnitCommand deviceCommands = 2;
+    }
+
+// region GetDeviceProperties
+
+    // The request message to get all available properties of a specific device
+    message GetDevicePropertiesRequest {
+        // The device identifier of the device for which the properties are to be retrieved
+        string deviceIdentifier = 1;
+    }
+
+    // The response message containing information about the available properties
+    message GetDevicePropertiesReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The available properties
+      repeated tokupic.common.UnitProperty deviceProperties = 2;
+    }
+
+// region DiscoverCameras
+
+    // The request message to run a discovery for connected cameras
+    message DiscoverCamerasRequest {
+        // A boolean value indicating whether the scan should be enforced. If the value is set to false, 
+        //all already discovered cameras will be returned without running a new scan.
+        bool enforceScan = 1;
+    }
+
+    // The response message containing all discovered cameras
+    message DiscoverCamerasReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The discovered cameras
+      repeated tokupic.common.Camera cameras = 2;
+    }
+
+// region DiscoverDevices
+
+    // The request message to run a discovery for connected devices (not only cameras)
+    message DiscoverDevicesRequest {
+        // A boolean value indicating whether the scan should be enforced. If the value is set to false, 
+        //all already discovered cameras will be returned without running a new scan.
+        bool enforceScan = 1;
+    }
+
+    // The response message containing all discovered devices
+    message DiscoverDevicesReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The discovered devices
+      repeated tokupic.common.Device devices = 2;
+    }
+
+// region GetDeviceProperty
+
+    // The request message to get a specific property for a defined device
+    message GetDevicePropertyRequest {
+        // The device identifier of the device for which the property is to be retrieved
+        string deviceIdentifier = 1;
+        // The property identifier of the property which is to be retrieved
+        string propertyIdentifier = 2;
+    }
+
+    // The response message containing information about the requested property
+    message GetDevicePropertyReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+      // The requested property
+      tokupic.common.UnitProperty deviceProperty = 2;
+    }
+
+// region SetDeviceProperty
+
+    // The request message to update a property value for a specific device
+    message SetDevicePropertyRequest {
+        // The device identifier of the device for which the property is to be retrieved
+        string deviceIdentifier = 1;
+        // The property identifier of the property which is to be retrieved
+        string propertyIdentifier = 2;
+        // The new value of the property (as culture invariant string)
+        string valueAsString = 3;
+    }
+
+    // The response message containing information about the result of the property update
+    message SetDevicePropertyReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }
+
+// region ToggleDeviceActivation
+
+    // The request message to activate/deactivate (e.g. open/close) a specific device
+    message ToggleDeviceActivationRequest {
+        // The device identifier of the device which should be toggled
+        string deviceIdentifier = 1;
+        // A boolean value indicating whether the device should be activated or deactivated
+        bool activateDevice = 2;
+    }
+
+    // The response message containing information about the result of 
+    // the device activation toggle operation
+    message ToggleDeviceActivationReply {
+      // A boolean value indicating whether the operation was successful
+      bool successful = 1;
+    }
+
+// region GetDevicesState
+
+    // The activation state of the device
+    enum ActivationState {
+        // The activation state of the device is unknown
+        UNKNOWN_ACTIVATION_STATE = 0;
+        // The activation state of the device is busy (means the device is currently activating or deactivating)
+        BUSY = 1;
+        // The operation is complete (activated or deactivated)
+        COMPLETE = 2;
+    }
+
+    // The current device state
+    message DeviceState {
+        // The device identifier of the device
+        string deviceIdentifier = 1;
+        // A boolean value indicating whether the device is currently active
+        bool isActive = 2;
+        // The activation state of the device
+        ActivationState State = 3;
+    }
+
+    // The request message to get the current devices state for all available devices
+    message GetDevicesStateRequest {
+    }
+
+    // The response message containing information about the current devices state for all available devices
+    message GetDevicesStateReply {
+        // A boolean value indicating whether the operation was successful
+        bool successful = 1;
+        // The device state for all available devices
+        repeated DeviceState deviceStates = 2;
+    }
+
+
+// TOKUPIC service for all device related tasks
+service DeviceService {
+
+  // Execute a defined command for a specific device (identified via device id identifer)
+  rpc ExecuteDeviceCommand (ExecuteDeviceCommandRequest) returns (ExecuteDeviceCommandReply);
+
+  // Get all available commands for a specific device (identified via device id identifer)
+  rpc GetDeviceCommands (GetDeviceCommandsRequest) returns (GetDeviceCommandsReply);
+
+  // Get all available properties for a specific device (identified via device id identifer)
+  rpc GetDeviceProperties (GetDevicePropertiesRequest) returns (GetDevicePropertiesReply);
+
+  // Set the value of a device property for a specific device (identified via device id identifer)
+  rpc SetDeviceProperty (SetDevicePropertyRequest) returns (SetDevicePropertyReply);
+  
+  // Get a device property for a defined device (identified via device id identifer)
+  rpc GetDeviceProperty (GetDevicePropertyRequest) returns (GetDevicePropertyReply);
+
+  // Execute the device discovery for supported and connected camera devices
+  rpc DiscoverCameras (DiscoverCamerasRequest) returns (DiscoverCamerasReply);
+  
+  // Execute the device discovery for supported and connected devices (not only camera devices)
+  rpc DiscoverDevices (DiscoverDevicesRequest) returns (DiscoverDevicesReply);
+
+  // Activate or deactivate (e.g. open/close) a specific device
+  rpc ToggleDeviceActivation (ToggleDeviceActivationRequest) returns (ToggleDeviceActivationReply);
+
+  // Get the current device state for all available devices
+  rpc GetDevicesState (GetDevicesStateRequest) returns (GetDevicesStateReply);
+}

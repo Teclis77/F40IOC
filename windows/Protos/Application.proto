@@ -1,0 +1,74 @@
+﻿// Copyright 2025 Hamamatsu Photonics Deutschland GmbH
+// Version 1.0
+// Author: Markus Roming
+// gRPC application service module for TOKUPIC 
+
+syntax = "proto3";
+option csharp_namespace = "HPD.TokuPic.Service.Proto";
+package tokupic.application;
+
+import "Common.proto";
+import "google/protobuf/timestamp.proto";
+
+// region CloseApplication
+
+    // The request message for closing the TOKUPIC application
+    message CloseApplicationRequest {
+    }
+
+    // The response message after trying to close the TOKUPIC application
+    message CloseApplicationReply {
+      // A boolean value indicating whether the closing was successful
+      bool successful = 1;
+    }
+
+// region AuditTrail
+
+    // The request message to listen for TOKUPIC audit trail messages
+    message AuditTrailRequest {
+    }
+
+    // The response message containing information about the audit trail
+    message AuditTrailReply {
+      // The audit trail message text
+      string message = 1;
+      // The audit level
+      tokupic.common.AuditLevelID level = 2;
+      // The timestamp of the audit trail message
+      google.protobuf.Timestamp timestamp = 3;
+    }
+
+// region ChangeUserInteraction
+
+    // The request message for enabling or disabling user interaction with the TOKUPIC application (e.g. dialogs)
+    message ChangeUserInteractionRequest {
+      // Enable or disable user interaction
+      bool allowUserInteraction = 1;
+      // Inform the user about the change
+      bool informUser = 2;
+    }
+
+    // The response message after trying to close the TOKUPIC application
+    message ChangeUserInteractionReply {
+      // A boolean value indicating whether the closing was successful
+      bool successful = 1;
+    }    
+
+
+
+
+// The TOKUPIC application service definition.
+service ApplicationService {
+
+  // Try to close the TOKUPIC application
+  rpc CloseApplication (CloseApplicationRequest) returns (CloseApplicationReply);
+
+  // Enable or disable user interaction with the TOKUPIC application (e.g. dialogs). Sometimes 
+  // TOKUPIC shows a dialog for user interaction which will be triggered by a corresponding action 
+  // (e.g. enable or disable background correction). In order to avoid 
+  // blocking dialogs during a remote session, the user interaction can be disabled.
+  rpc ChangeUserInteraction (ChangeUserInteractionRequest) returns (ChangeUserInteractionReply);
+
+  // Listen to audit trail messages (as stream)
+  rpc AuditTrail (AuditTrailRequest) returns (stream AuditTrailReply);
+}

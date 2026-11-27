@@ -1,0 +1,6 @@
+device(ai,       INST_IO, devAiF40, "F40")
+device(ao,       INST_IO, devAoF40, "F40")
+device(bi,       INST_IO, devBiF40, "F40")
+device(bo,       INST_IO, devBoF40, "F40")
+device(stringin, INST_IO, devSiF40, "F40")
+device(stringout,INST_IO, devSoF40, "F40")

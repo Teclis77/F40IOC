@@ -1,0 +1,39 @@
+# EPICS build artifacts
+bin/
+lib/
+include/
+O.*/
+*.o
+*.a
+*.so
+*.d
+dbd/
+db/f40.db
+db/f40.proto
+
+# EPICS autosave
+autosave/
+*.sav
+*.savB
+
+# IOC runtime
+iocBoot/iocf40/envPaths
+iocBoot/iocf40/.iocsh_history
+
+# Python
+windows/Python/venv/
+windows/Python/__pycache__/
+windows/Python/*.pyc
+windows/Python/tokupic/
+windows/Python/*_pb2.py
+windows/Python/*_pb2_grpc.py
+
+# Test/temp files
+*.dat
+*.hdr
+*.log
+
+# Editor
+.vscode/
+*.swp
+*~
