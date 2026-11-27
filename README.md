@@ -431,8 +431,8 @@ curl -X POST http://192.168.149.110:8088/restart_tokupic
 
 ## Authors
 
-- EPICS IOC and Python bridge: xlabsrv2 team
-- F40 detector and TOKUPIC: Hamamatsu Photonics Deutschland GmbH
+- EPICS IOC and Python bridge: xlabf team
+- F40 detector and TOKUPIC: Fairchild Imaging / Hamamatsu Photonics Deutschland GmbH
 
 ## License
 
