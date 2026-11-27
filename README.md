@@ -8,7 +8,7 @@ Integration of the Hamamatsu F40 flat panel X-ray detector into an EPICS control
 F40 Detector (USB-C)
         │
         ▼
-TOKUPIC 1.7.1 (Windows 10 Pro, 192.168.149.110, gRPC :9999)
+TOKUPIC 1.7.1 (Windows 10 Pro, xxx.xxx.xxx.xxx, gRPC :9999)
         │
         ▼
 Python HTTP Bridge Server (:8088)   ← f40_http_server.py + f40_wrapper.py
@@ -23,7 +23,7 @@ SNL Sequencer (sncf40IOC.stt)
 Channel Access (CA) → Scan Sequencer / User
         │
         ▼ (SFTP, paramiko)
-Linux Storage (/home/xlabsrv2/temp/data/<session>/)
+Linux Storage (/path/to/storage/<session>/)
     ├── <session>.hdr     ← ASCII header (once per session)
     ├── proj_000001.dat   ← raw uint16 little-endian
     ├── proj_000002.dat
@@ -190,7 +190,7 @@ TOKUPIC_EXE  = r"C:\Program Files\Hamamatsu\TokuPic\TokuPic.exe"
 Edit `f40_file_transfer.py`:
 
 ```python
-SFTP_HOST    = "192.168.149.102"   # Linux server IP
+SFTP_HOST    = "xxx.xxx.xxx.xxx"   # Linux server IP
 SFTP_PORT    = 22
 SFTP_USER    = "xlabsrv2"
 SFTP_KEY     = r"C:\Users\Utente1\.ssh\f40_key"
@@ -227,7 +227,7 @@ SNCSEQ     = /path/to/seq
 #### 2.2 Build
 
 ```bash
-cd /home/xlabsrv2/epics/IOCs/f40
+cd /path/to/f40
 make
 ```
 
@@ -240,20 +240,20 @@ The build requires:
 Copy `f40.db` to `db/`:
 
 ```bash
-cp linux/f40App/Db/f40.db /home/xlabsrv2/epics/IOCs/f40/db/
+cp linux/f40App/Db/f40.db /path/to/f40/db/
 ```
 
 #### 2.4 Start the IOC
 
 ```bash
-cd /home/xlabsrv2/epics/IOCs/f40/iocBoot/iocf40
+cd /path/to/f40/iocBoot/iocf40
 ./st.cmd
 ```
 
 The IOC starts the SNL sequencer with:
 
 ```
-seq sncf40IOC, "user=f40_1, card=1, axis=1, server=xlabsrv2"
+seq sncf40IOC, "user=f40_1, card=1, axis=1, server=(USER)"
 ```
 
 ---
@@ -410,21 +410,21 @@ Check that `TokuPic.exe` is at the configured path and that the gRPC port (9999)
 
 Verify the SSH key is correctly installed:
 ```bat
-ssh -i %USERPROFILE%\.ssh\f40_key xlabsrv2@192.168.149.102 echo OK
+ssh -i %USERPROFILE%\.ssh\f40_key user@xxx.xxx.xxx.xxx echo OK
 ```
 
 ### IOC cannot connect to HTTP server
 
-Verify the Windows firewall allows inbound connections on port 8088, and that the server IP (`192.168.149.110`) is reachable from Linux:
+Verify the Windows firewall allows inbound connections on port 8088, and that the server IP (`xxx.xxx.xxx.xxx`) is reachable from Linux:
 ```bash
-curl http://192.168.149.110:8088/ping
+curl http://1xxx.xxx.xxx.xxx:8088/ping
 ```
 
 ### Acquisition stuck in `waiting snap done`
 
 TOKUPIC may have crashed. The server will automatically restart it. Wait ~50 seconds for recovery, or trigger a manual restart:
 ```bash
-curl -X POST http://192.168.149.110:8088/restart_tokupic
+curl -X POST http://xxx.xxx.xxx.xxx:8088/restart_tokupic
 ```
 
 ---
