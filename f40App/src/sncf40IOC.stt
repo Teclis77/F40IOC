@@ -269,6 +269,41 @@ ss f40_control {
         } state wait_snap_running
     }
 
+/*------- Attesa recovery TOKUPIC (dopo done:none) -------*/
+    state wait_recovery {
+
+        when (req_abort == 1) {
+            printf("[F40] ABORT in wait_recovery\n");
+            req_abort = 0;
+            pvPut(req_abort, SYNC);
+            acq_status = 3;
+            pvPut(acq_status, SYNC);
+            has_previous = 0;
+        } state idle
+
+        /* Il server ha riavviato TOKUPIC e mandato un nuovo snap */
+        when (strcmp(snap_status, "running") == 0) {
+            printf("[F40] Recovery completato, snap ripartito\n");
+            timeout_count = 0;
+        } state wait_snap_done
+
+        /* Polling ogni 2 secondi, timeout 300s */
+        when (delay(2.0)) {
+            timeout_count++;
+            if (timeout_count % 15 == 0) {
+                printf("[F40] Waiting recovery... %ds elapsed\n", timeout_count * 2);
+            }
+            if (timeout_count > 150) {  /* 300s max */
+                printf("[F40] ERROR: recovery timeout\n");
+                acq_status = 3;
+                pvPut(acq_status, SYNC);
+                has_previous = 0;
+                f40_ready = 1;
+                pvPut(f40_ready, SYNC);
+            }
+        } state wait_recovery
+    }
+
 /*------- Attesa completamento snap asincrono -------*/
     state wait_snap_done {
 
@@ -311,11 +346,11 @@ ss f40_control {
             printf("[F40] Acquisition complete\n");
         } state idle
 
-        /* Snap fallito (done:none) — TOKUPIC in recovery, aspetta */
+        /* Snap fallito (done:none) — TOKUPIC in recovery, vai in wait_recovery */
         when (strncmp(snap_status, "done:none", 9) == 0) {
             printf("[F40] Snap failed (done:none) — waiting recovery...\n");
-            timeout_count = 0;  /* reset timeout per aspettare il recovery */
-        } state wait_snap_running
+            timeout_count = 0;
+        } state wait_recovery
 
         /* Polling ogni secondo */
         when (delay(1.0)) {

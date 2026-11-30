@@ -213,15 +213,27 @@ def toggle_device_activation(device_id: str, activate: bool = True) -> str:
 
 
 def set_device_property(device_id: str, name: str, value: str) -> str:
-    """Imposta una proprietà del dispositivo."""
+    """Imposta una proprietà del dispositivo cercando per friendlyName."""
     _check()
     try:
         with _ch() as ch:
             stub = Devices_pb2_grpc.DeviceServiceStub(ch)
+            # Cerca l'identifier dalla friendlyName
+            props_resp = stub.GetDeviceProperties(
+                Devices_pb2.GetDevicePropertiesRequest(deviceIdentifier=device_id))
+            if not props_resp.successful:
+                return _err("Lettura proprietà fallita")
+            prop_id = None
+            for p in props_resp.deviceProperties:
+                if p.friendlyName == name or p.identifier == name:
+                    prop_id = p.identifier
+                    break
+            if prop_id is None:
+                return _err(f"Proprietà '{name}' non trovata")
             resp = stub.SetDeviceProperty(
                 Devices_pb2.SetDevicePropertyRequest(
                     deviceIdentifier=device_id,
-                    friendlyName=name,
+                    propertyIdentifier=prop_id,
                     valueAsString=value))
             if not resp.successful:
                 return _err(f"Set proprietà '{name}' fallito")
@@ -234,7 +246,7 @@ def set_device_property(device_id: str, name: str, value: str) -> str:
 # Acquisition
 # ---------------------------------------------------------------------------
 
-def snap(device_id: str, timeout: float = 25.0) -> str:
+def snap(device_id: str, timeout: float = 120.0) -> str:
     """Acquisisce una singola immagine (snap)."""
     _check()
     try:

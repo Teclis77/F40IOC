@@ -56,6 +56,15 @@ _tokupic_ok    = True    # Cache stato TOKUPIC — aggiornata solo ogni 60s
 _last_tokupic_check = 0.0
 _prop_cache    = {}      # Cache proprietà device — aggiornata solo se snap non in corso
 
+# Cache impostazioni device — riapplicate dopo ogni riavvio TOKUPIC
+# I valori vengono aggiornati dalla IOC via POST /property/<name>
+# I default qui sotto vengono usati solo se la IOC non ha ancora mandato i valori
+_device_settings = {
+    "Integration Time": "20000",    # ms — default per misura
+    "Gain Mode":        "HighGain", # LowGain / HighGain
+    "Binning Mode":     "Binning1x1",
+}
+
 # Rate limiter gRPC — evita troppe chiamate simultanee a TOKUPIC
 import threading
 _grpc_lock      = threading.Lock()
@@ -105,20 +114,10 @@ def _wait_tokupic_ready(timeout=TOKUPIC_RECONNECT_TIMEOUT) -> bool:
                             print(f"[F40] Device attivato: {dev}")
                         else:
                             print(f"[F40] WARN attivazione: {result_act.get('message','')}")
-                        # Aspetta che lo stato diventi COMPLETE e is_active=True
-                        for wait in range(15):
-                            time.sleep(2)
-                            try:
-                                states = json.loads(get_devices_state())
-                                if states.get("success"):
-                                    for s in states.get("states", []):
-                                        if s["identifier"] == dev:
-                                            print(f"[F40] Device state: is_active={s['is_active']} state={s['state']}")
-                                            if s["is_active"] and s["state"] == 2:  # COMPLETE
-                                                print(f"[F40] Device pronto!")
-                                                return True
-                            except Exception as e:
-                                print(f"[F40] WARN GetDevicesState: {e}")
+                        # Aspetta brevemente che il device sia attivo
+                        time.sleep(3)
+                        # Riapplica impostazioni salvate
+                        _restore_settings(dev)
                         print(f"[F40] TOKUPIC raggiungibile, device: {dev}")
                         return True
                     print(f"[F40] Device non ancora pronto (tentativo {attempt+1}/5)...")
@@ -132,6 +131,22 @@ def _wait_tokupic_ready(timeout=TOKUPIC_RECONNECT_TIMEOUT) -> bool:
     print("[F40] WARN: TOKUPIC non raggiungibile dopo timeout")
     _tokupic_ok = False
     return False
+
+
+def _restore_settings(dev: str):
+    """Riapplica le impostazioni device dopo riavvio TOKUPIC."""
+    for prop, value in _device_settings.items():
+        if value is not None:
+            print(f"[F40] Restore {prop} = {value}")
+            try:
+                result = json.loads(set_device_property(dev, prop, value))
+                if result.get("success"):
+                    print(f"[F40] Restore OK: {prop} = {value}")
+                else:
+                    print(f"[F40] Restore WARN: {prop} → {result.get('message','')}")
+            except Exception as e:
+                print(f"[F40] Restore ERR: {prop} → {e}")
+        time.sleep(0.5)  # pausa tra i set per non sovraccaricare TOKUPIC
 
 
 def restart_tokupic() -> bool:
@@ -325,7 +340,7 @@ class F40Handler(BaseHTTPRequestHandler):
 
             # Properties
             elif path.startswith("/property/"):
-                name = path.split("/property/", 1)[1]
+                name = urllib.parse.unquote(path.split("/property/", 1)[1])
                 if not dev:
                     self._send(503, self._err("Device non disponibile"))
                     return
@@ -407,12 +422,15 @@ class F40Handler(BaseHTTPRequestHandler):
 
         try:
             if path.startswith("/property/"):
-                name  = path.split("/property/", 1)[1]
+                name  = urllib.parse.unquote(path.split("/property/", 1)[1])
                 value = str(body.get("value", ""))
                 if not dev:
                     self._send(503, self._err("Device non disponibile"))
                     return
                 result = json.loads(set_device_property(dev, name, value))
+                if result.get("success") and name in _device_settings:
+                    _device_settings[name] = value
+                    print(f"[F40] Setting salvato: {name} = {value}")
                 self._send(200, (json.dumps(result) + "\n").encode())
 
             elif path == "/snap":
@@ -433,7 +451,7 @@ class F40Handler(BaseHTTPRequestHandler):
                 def _do_snap():
                     global _last_image_id, _snap_running, _tokupic_ok, _last_tokupic_check
                     _snap_running = True
-                    snap_timeout = 30  # secondi max per uno snap
+                    snap_timeout = 120  # secondi max per uno snap (>integration_time)
                     try:
                         import signal
                         print(f"[F40] Snap thread avviato (timeout {snap_timeout}s)")
@@ -456,6 +474,7 @@ class F40Handler(BaseHTTPRequestHandler):
                                 new_dev = get_device_id()
                                 if new_dev:
                                     print(f"[F40] Retry snap dopo riavvio (device={new_dev})...")
+                                    _snap_status = "running"  # segnala al sequencer che lo snap è ripartito
                                     raw2 = snap(new_dev)
                                     result2 = json.loads(raw2)
                                     if result2.get("success"):
@@ -662,7 +681,9 @@ if __name__ == "__main__":
         print(f"[F40] TOKUPIC già in esecuzione")
         _tokupic_ok = True
         _last_tokupic_check = time.time()
-        get_device_id()
+        dev = get_device_id()
+        if dev:
+            _restore_settings(dev)
     else:
         print(f"[F40] TOKUPIC non in esecuzione — avvio in background")
         import threading

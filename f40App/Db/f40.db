@@ -58,7 +58,7 @@ record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):snl_status") {
     field(DESC, "HTTP server version")
     field(DTYP, "F40")
     field(INP,  "@F40 /diag/version")
-    field(SCAN, "30 second")
+    field(SCAN, "Passive")
     field(PINI, "YES")
 }
 
@@ -66,7 +66,7 @@ record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):srv_uptime") {
     field(DESC, "HTTP server uptime")
     field(DTYP, "F40")
     field(INP,  "@F40 /diag/uptime")
-    field(SCAN, "30 second")
+    field(SCAN, "Passive")
     field(PINI, "YES")
 }
 
@@ -74,7 +74,7 @@ record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):srv_requests") {
     field(DESC, "HTTP server total requests")
     field(DTYP, "F40")
     field(INP,  "@F40 /diag/requests")
-    field(SCAN, "30 second")
+    field(SCAN, "Passive")
     field(PREC, "0")
 }
 
@@ -82,7 +82,7 @@ record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):srv_errors") {
     field(DESC, "HTTP server error count")
     field(DTYP, "F40")
     field(INP,  "@F40 /diag/errors")
-    field(SCAN, "30 second")
+    field(SCAN, "Passive")
     field(PREC, "0")
 }
 
@@ -90,14 +90,14 @@ record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):srv_last_error") {
     field(DESC, "HTTP server last error")
     field(DTYP, "F40")
     field(INP,  "@F40 /diag/last_error")
-    field(SCAN, "30 second")
+    field(SCAN, "Passive")
 }
 
 record(bi, "$(DETECTOR)_$(CARD)_$(AXIS):tokupic_ok") {
     field(DESC, "TOKUPIC reachable")
     field(DTYP, "F40")
     field(INP,  "@F40 /diag/tokupic_ok")
-    field(SCAN, "30 second")
+    field(SCAN, "Passive")
     field(ZNAM, "Offline")
     field(ONAM, "Online")
     field(ZSV,  "MAJOR")
@@ -114,11 +114,7 @@ record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqsnl") {
 # Busy (scritto dal sequencer scan)
 #################################################
 
-record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):busy") {
-    field(DESC, "Detector busy (from sequencer)")
-    field(VAL,  "1")
-    field(PINI, "YES")
-}
+
 
 #################################################
 # Status (trigger export dal sequencer scan)
@@ -316,7 +312,7 @@ record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):fpga_temp") {
     field(DESC, "FPGA temperature")
     field(DTYP, "F40")
     field(INP,  "@F40 /property/FPGA Temperature value")
-    field(SCAN, "30 second")
+    field(SCAN, "Passive")
     field(EGU,  "degC")
     field(PREC, "2")
     field(PINI, "YES")
@@ -326,27 +322,15 @@ record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):board_temp") {
     field(DESC, "Board temperature")
     field(DTYP, "F40")
     field(INP,  "@F40 /property/Board Temperature value")
-    field(SCAN, "30 second")
+    field(SCAN, "Passive")
     field(EGU,  "degC")
     field(PREC, "2")
     field(PINI, "YES")
 }
 
-record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):gain_mode") {
-    field(DESC, "Gain mode")
-    field(DTYP, "F40")
-    field(INP,  "@F40 /property/Gain Mode value")
-    field(SCAN, "Passive")
-    field(PINI, "YES")
-}
 
-record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):binning") {
-    field(DESC, "Binning mode")
-    field(DTYP, "F40")
-    field(INP,  "@F40 /property/Binning Mode value")
-    field(SCAN, "Passive")
-    field(PINI, "YES")
-}
+
+
 
 record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):req_temp") {
     field(DESC, "Request temperature update")
@@ -403,10 +387,7 @@ record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqdata") {
 }
 
 # data (2) — non usato per F40, placeholder
-record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):data") {
-    field(DESC, "Data (unused)")
-    field(VAL,  "0")
-}
+
 
 # reqready (3) — richiede ready check (non usato, sempre 0)
 record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqready") {
@@ -442,4 +423,34 @@ record(bi, "$(DETECTOR)_$(CARD)_$(AXIS):busy") {
     field(ZNAM, "Idle")
     field(ONAM, "Busy")
     field(VAL,  "0")
+}
+
+#################################################
+# Impostazioni device (persistenti al riavvio TOKUPIC)
+#################################################
+
+record(ao, "$(DETECTOR)_$(CARD)_$(AXIS):integration_time") {
+    field(DESC, "Integration time (ms)")
+    field(DTYP, "F40")
+    field(OUT,  "@F40 POST /property/Integration Time value")
+    field(VAL,  "300")
+    field(PINI, "YES")
+    field(EGU,  "ms")
+    field(PREC, "0")
+}
+
+record(stringout, "$(DETECTOR)_$(CARD)_$(AXIS):gain_mode") {
+    field(DESC, "Gain mode")
+    field(DTYP, "F40")
+    field(OUT,  "@F40 POST /property/Gain Mode value")
+    field(VAL,  "LowGain")
+    field(PINI, "YES")
+}
+
+record(stringout, "$(DETECTOR)_$(CARD)_$(AXIS):binning_mode") {
+    field(DESC, "Binning mode")
+    field(DTYP, "F40")
+    field(OUT,  "@F40 POST /property/Binning Mode value")
+    field(VAL,  "Binning1x1")
+    field(PINI, "YES")
 }
