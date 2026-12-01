@@ -226,14 +226,7 @@ record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqready") {
     field(FLNK, "$(DETECTOR)_$(CARD)_$(AXIS):ready")
 }
 
-record(bi, "$(DETECTOR)_$(CARD)_$(AXIS):ready") {
-    field(DESC, "Acquisition ready")
-    field(DTYP, "F40")
-    field(INP,  "@F40 /ready/any ready")
-    field(SCAN, "Passive")
-    field(ZNAM, "Not ready")
-    field(ONAM, "Ready")
-}
+
 
 #################################################
 # Dati e file
@@ -402,13 +395,13 @@ record(bo, "$(DETECTOR)_$(CARD)_$(AXIS):reqready") {
 # ready (4) — F40 sempre pronto quando non in acquisizione
 # 1=pronto, 0=non pronto
 record(bi, "$(DETECTOR)_$(CARD)_$(AXIS):ready") {
-    field(DESC, "F40 ready")
-    field(DTYP, "F40")
-    field(INP,  "@F40 /ready/any ready")
+    field(DESC, "F40 ready (1=pronto, 0=occupato)")
+    field(DTYP, "Soft Channel")
     field(SCAN, "Passive")
     field(ZNAM, "Not Ready")
     field(ONAM, "Ready")
     field(VAL,  "1")
+    field(PINI, "YES")
 }
 
 # type (5) — tipo rivelatore (2=integratore, usato dal scan)
