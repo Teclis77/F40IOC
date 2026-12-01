@@ -246,7 +246,7 @@ def set_device_property(device_id: str, name: str, value: str) -> str:
 # Acquisition
 # ---------------------------------------------------------------------------
 
-def snap(device_id: str, timeout: float = 120.0) -> str:
+def snap(device_id: str, timeout: float = 180.0) -> str:
     """Acquisisce una singola immagine (snap)."""
     _check()
     try:

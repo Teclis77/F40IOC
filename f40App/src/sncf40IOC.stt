@@ -253,7 +253,7 @@ ss f40_control {
         } state idle
 
         /* Snap partito */
-        when (strcmp(snap_status, "running") == 0) {
+        when (strncmp(snap_status, "running", 7) == 0) {
             printf("[F40] Snap running...\n");
             timeout_count = 0;
         } state wait_snap_done
@@ -281,8 +281,23 @@ ss f40_control {
             has_previous = 0;
         } state idle
 
+        /* Il server ha completato il retry snap dopo recovery */
+        when (strncmp(snap_status, "done:", 5) == 0 &&
+              strncmp(snap_status, "done:none", 9) != 0) {
+            printf("[F40] Recovery completato con retry OK\n");
+            strncpy(last_image_id, snap_status + 5, sizeof(last_image_id) - 1);
+            last_image_id[sizeof(last_image_id) - 1] = '\0';
+            pvPut(last_image_id, SYNC);
+            has_previous = 1;
+            acq_status = 2;
+            pvPut(acq_status, SYNC);
+            f40_ready = 1;
+            pvPut(f40_ready, SYNC);
+            printf("[F40] Acquisition complete (after recovery)\n");
+        } state idle
+
         /* Il server ha riavviato TOKUPIC e mandato un nuovo snap */
-        when (strcmp(snap_status, "running") == 0) {
+        when (strncmp(snap_status, "running", 7) == 0) {
             printf("[F40] Recovery completato, snap ripartito\n");
             timeout_count = 0;
         } state wait_snap_done
@@ -324,21 +339,9 @@ ss f40_control {
             pvPut(last_image_id, SYNC);
             printf("[F40] Snap done: %s\n", last_image_id);
             has_previous = 1;
-            /* Triggera trasferimento file via curl */
-            pvGet(output_path, SYNC);
-            pvGet(name_file, SYNC);
-            if (strlen(output_path) > 0 && strlen(name_file) > 0) {
-                char curl_cmd[512];
-                printf("[F40] Transfer: %s/%s\n", output_path, name_file);
-                sprintf(curl_cmd,
-                    "curl -s -X POST http://192.168.149.110:8088/transfer"
-                    " -H 'Content-Type: application/json'"
-                    " -d '{\"filepath\":\"%s\",\"dataout\":\"%s\"}' &",
-                    output_path, name_file);
-                system(curl_cmd);
-            } else {
-                printf("[F40] WARNING: filepath o dataout vuoti, skip transfer\n");
-            }
+            /* Il trasferimento file viene gestito dal server HTTP
+               che riceve filepath e dataout nella POST /snap */
+            printf("[F40] File transfer gestito dal server\n");
             acq_status = 2;  /* done */
             pvPut(acq_status, SYNC);
             f40_ready = 1;   /* Pronto per nuova acquisizione */

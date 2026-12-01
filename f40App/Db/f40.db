@@ -251,13 +251,17 @@ record(waveform, "$(DETECTOR)_$(CARD)_$(AXIS):data") {
 }
 
 record(stringout, "$(DETECTOR)_$(CARD)_$(AXIS):dataout") {
-    field(DESC, "Output file path")
+    field(DESC, "Output file name")
+    field(DTYP, "F40")
+    field(OUT,  "@F40 POST /set_dataout value")
     field(VAL,  "")
     field(PINI, "YES")
 }
 
 record(stringout, "$(DETECTOR)_$(CARD)_$(AXIS):filepath") {
     field(DESC, "Session save path")
+    field(DTYP, "F40")
+    field(OUT,  "@F40 POST /set_filepath value")
     field(VAL,  "")
     field(PINI, "YES")
 }
@@ -430,10 +434,20 @@ record(bi, "$(DETECTOR)_$(CARD)_$(AXIS):busy") {
 #################################################
 
 record(ao, "$(DETECTOR)_$(CARD)_$(AXIS):integration_time") {
-    field(DESC, "Integration time (ms)")
+    field(DESC, "Total integration time (ms)")
     field(DTYP, "F40")
-    field(OUT,  "@F40 POST /property/Integration Time value")
-    field(VAL,  "300")
+    field(OUT,  "@F40 POST /set_integration_time value")
+    field(VAL,  "20000")
+    field(PINI, "YES")
+    field(EGU,  "ms")
+    field(PREC, "0")
+}
+
+record(ao, "$(DETECTOR)_$(CARD)_$(AXIS):frame_time") {
+    field(DESC, "Single frame time (ms)")
+    field(DTYP, "F40")
+    field(OUT,  "@F40 POST /set_frame_time value")
+    field(VAL,  "500")
     field(PINI, "YES")
     field(EGU,  "ms")
     field(PREC, "0")
@@ -453,4 +467,24 @@ record(stringout, "$(DETECTOR)_$(CARD)_$(AXIS):binning_mode") {
     field(OUT,  "@F40 POST /property/Binning Mode value")
     field(VAL,  "Binning1x1")
     field(PINI, "YES")
+}
+
+#################################################
+# Stato accumulo frame
+#################################################
+
+record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):frame_current") {
+    field(DESC, "Frame corrente accumulo")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /diag/frame_current frame_cur")
+    field(SCAN, "1 second")
+    field(VAL,  "0")
+}
+
+record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):frame_total") {
+    field(DESC, "Frame totali accumulo")
+    field(DTYP, "F40")
+    field(INP,  "@F40 /diag/frame_total frame_tot")
+    field(SCAN, "1 second")
+    field(VAL,  "0")
 }

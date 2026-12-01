@@ -31,6 +31,11 @@ from f40_wrapper import (
     reset_channel, toggle_device_activation, get_devices_state,
 )
 from f40_file_transfer import start_transfer_worker, queue_transfer
+from f40_accumulator import start_accumulation, get_acq_status
+
+# Cache filepath e dataout — aggiornati dalla IOC via POST /set_session
+_session_filepath = ""
+_session_dataout  = ""
 
 HOST = "0.0.0.0"
 PORT = 8088
@@ -52,18 +57,22 @@ _request_count = 0
 _error_count   = 0
 _last_error    = ""
 _snap_running  = False   # True mentre lo snap asincrono è in corso
+_tokupic_recovering = False  # True durante riavvio TOKUPIC
+_retry_done    = False   # True quando il retry snap dopo recovery è completato
 _tokupic_ok    = True    # Cache stato TOKUPIC — aggiornata solo ogni 60s
 _last_tokupic_check = 0.0
 _prop_cache    = {}      # Cache proprietà device — aggiornata solo se snap non in corso
 
 # Cache impostazioni device — riapplicate dopo ogni riavvio TOKUPIC
-# I valori vengono aggiornati dalla IOC via POST /property/<name>
-# I default qui sotto vengono usati solo se la IOC non ha ancora mandato i valori
 _device_settings = {
-    "Integration Time": "20000",    # ms — default per misura
-    "Gain Mode":        "HighGain", # LowGain / HighGain
+    "Integration Time": "500",      # ms — frame time per accumulo
+    "Gain Mode":        "HighGain",
     "Binning Mode":     "Binning1x1",
 }
+
+# Parametri acquisizione
+_frame_time_ms       = 500    # ms per singolo frame gRPC
+_integration_time_ms = 20000  # ms totali (da PV integration_time)
 
 # Rate limiter gRPC — evita troppe chiamate simultanee a TOKUPIC
 import threading
@@ -118,7 +127,8 @@ def _wait_tokupic_ready(timeout=TOKUPIC_RECONNECT_TIMEOUT) -> bool:
                         time.sleep(3)
                         # Riapplica impostazioni salvate
                         _restore_settings(dev)
-                        print(f"[F40] TOKUPIC raggiungibile, device: {dev}")
+                        _tokupic_recovering = False
+                        print(f"[F40] TOKUPIC raggiungibile, device: {dev} (recovering=False)")
                         return True
                     print(f"[F40] Device non ancora pronto (tentativo {attempt+1}/5)...")
                     time.sleep(2)
@@ -152,7 +162,8 @@ def _restore_settings(dev: str):
 def restart_tokupic() -> bool:
     """Riavvia TOKUPIC e aspetta che sia pronto."""
     import subprocess
-    global _tokupic_ok
+    global _tokupic_ok, _tokupic_recovering
+    _tokupic_recovering = True
     print("[F40] Riavvio TOKUPIC...")
     _tokupic_ok = False
     try:
@@ -170,6 +181,68 @@ def restart_tokupic() -> bool:
     except Exception as e:
         print(f"[F40] ERRORE riavvio TOKUPIC: {e}")
         return False
+
+
+def _queue_dat_transfer(dat_bytes: bytes, width: int, height: int,
+                        session: str, linux_path: str, filename: str,
+                        device_id: str,
+                        frame_time_ms: int = None,
+                        integration_time_ms: int = None,
+                        n_frames: int = None):
+    """Trasferisce direttamente bytes .dat su Linux via SFTP."""
+    import threading
+    def _do():
+        try:
+            import paramiko, datetime
+            key  = paramiko.Ed25519Key.from_private_key_file(
+                r"C:\Users\Utente1\.ssh\f40_key")
+            ssh  = paramiko.SSHClient()
+            ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            ssh.connect("192.168.149.102", port=22,
+                        username="xlabsrv2", pkey=key, timeout=10)
+            sftp = ssh.open_sftp()
+            # Crea directory se non esiste
+            try:
+                sftp.stat(linux_path)
+            except FileNotFoundError:
+                sftp.mkdir(linux_path)
+            # Scrivi header se non esiste
+            hdr_path = f"{linux_path}/{session}.hdr"
+            try:
+                sftp.stat(hdr_path)
+            except FileNotFoundError:
+                now = datetime.datetime.now()
+                ft  = frame_time_ms       or _frame_time_ms
+                it  = integration_time_ms or _integration_time_ms
+                nf  = n_frames            or round(it / ft)
+                hdr = (
+                    f"detector=F40\n"
+                    f"device_id={device_id}\n"
+                    f"width={width}\n"
+                    f"height={height}\n"
+                    f"dtype=uint16\n"
+                    f"byteorder=little\n"
+                    f"frame_time_ms={ft}\n"
+                    f"integration_time_ms={it}\n"
+                    f"n_frames={nf}\n"
+                    f"gain_mode={_device_settings.get('Gain Mode','?')}\n"
+                    f"binning_mode={_device_settings.get('Binning Mode','?')}\n"
+                    f"date={now.strftime('%Y-%m-%d')}\n"
+                    f"time={now.strftime('%H:%M:%S')}\n"
+                )
+                with sftp.open(hdr_path, 'w') as f:
+                    f.write(hdr)
+                print(f"[F40-FT] Header scritto: {hdr_path}")
+            # Trasferisci .dat
+            dat_path = f"{linux_path}/{filename}"
+            with sftp.open(dat_path, 'wb') as f:
+                f.write(dat_bytes)
+            print(f"[F40-FT] Trasferito: {dat_path} ({width}x{height})")
+            sftp.close()
+            ssh.close()
+        except Exception as e:
+            print(f"[F40-FT] ERRORE trasferimento diretto: {e}")
+    threading.Thread(target=_do, daemon=True, name="F40-DatTransfer").start()
 
 
 def get_device_id():
@@ -258,6 +331,23 @@ class F40Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         global _tokupic_ok, _last_tokupic_check
         path = urllib.parse.urlparse(self.path).path.rstrip("/")
+
+        # Durante il recovery rispondi immediatamente senza chiamare gRPC
+        # per evitare timeout curl nel devF40.c
+        if _tokupic_recovering:
+            if path == "/snap/status":
+                self._send(200, b"running\n")
+                return
+            elif path == "/diag/snap_running":
+                self._send(200, b"1\n")
+                return
+            elif path in ("/diag/tokupic_ok", "/ping"):
+                self._send(200, (json.dumps({"success": False, "message": "recovering"}) + "\n").encode())
+                return
+            elif path.startswith("/diag/") or path.startswith("/ready/") or path.startswith("/property/"):
+                self._send(503, (json.dumps({"success": False, "message": "TOKUPIC recovering"}) + "\n").encode())
+                return
+
         dev  = get_device_id()
 
         try:
@@ -293,6 +383,17 @@ class F40Handler(BaseHTTPRequestHandler):
             elif path == "/diag/last_image":
                 self._send(200, ((_last_image_id or "none") + "\n").encode())
 
+            elif path == "/diag/retry_done":
+                self._send(200, (("1" if _retry_done else "0") + "\n").encode())
+
+            elif path == "/diag/frame_current":
+                st = get_acq_status()
+                self._send(200, (str(st["frame_cur"]) + "\n").encode())
+
+            elif path == "/diag/frame_total":
+                st = get_acq_status()
+                self._send(200, (str(st["frame_tot"]) + "\n").encode())
+
             elif path == "/diag/tokupic_ready":
                 # Risposta immediata basata sulla cache
                 self._send(200, (("1" if _tokupic_ok else "0") + "\n").encode())
@@ -303,7 +404,10 @@ class F40Handler(BaseHTTPRequestHandler):
             # GET /snap/status → risposta locale, NO grpc_lock
             elif path == "/snap/status":
                 if _snap_running:
-                    self._send(200, b"running\n")
+                    st = get_acq_status()
+                    i  = st["frame_cur"]
+                    n  = st["frame_tot"]
+                    self._send(200, (f"running ({i}/{n})\n").encode())
                 else:
                     img = _last_image_id or "none"
                     self._send(200, (f"done:{img}\n").encode())
@@ -415,7 +519,8 @@ class F40Handler(BaseHTTPRequestHandler):
     # POST
     # ----------------------------------------------------------------
     def do_POST(self):
-        global _last_image_id
+        global _last_image_id, _session_filepath, _session_dataout
+        global _frame_time_ms, _integration_time_ms, _snap_running
         path = urllib.parse.urlparse(self.path).path.rstrip("/")
         body = self._read_body()
         dev  = get_device_id()
@@ -431,6 +536,13 @@ class F40Handler(BaseHTTPRequestHandler):
                 if result.get("success") and name in _device_settings:
                     _device_settings[name] = value
                     print(f"[F40] Setting salvato: {name} = {value}")
+                    # Aggiorna integration_time_ms se cambia Integration Time
+                    if name == "Integration Time":
+                        try:
+                            _integration_time_ms = int(value)
+                            print(f"[F40] Integration time aggiornato: {_integration_time_ms}ms")
+                        except ValueError:
+                            pass
                 self._send(200, (json.dumps(result) + "\n").encode())
 
             elif path == "/snap":
@@ -446,58 +558,46 @@ class F40Handler(BaseHTTPRequestHandler):
                     "image_identifier": "",
                     "message": "Snap avviato"
                 }) + "\n").encode())
-                # Esegui snap in thread separato
-                import threading
-                def _do_snap():
+                # Avvia accumulatore frame
+                def _on_acc_error(msg):
+                    global _snap_running, _tokupic_ok
+                    print(f"[F40] Accumulo ERRORE: {msg}")
+                    _tokupic_ok = False
+                    _snap_running = False
+
+                # Cattura i valori correnti al momento dell'avvio
+                _cur_frame_time       = _frame_time_ms
+                _cur_integration_time = _integration_time_ms
+                _cur_n_frames         = max(1, round(_cur_integration_time / _cur_frame_time))
+
+                def _on_acc_done(dat_bytes, width, height):
                     global _last_image_id, _snap_running, _tokupic_ok, _last_tokupic_check
-                    _snap_running = True
-                    snap_timeout = 120  # secondi max per uno snap (>integration_time)
-                    try:
-                        import signal
-                        print(f"[F40] Snap thread avviato (timeout {snap_timeout}s)")
-                        raw = snap(dev)
-                        print(f"[F40] Snap raw result: {raw}")
-                        result = json.loads(raw)
-                        if result.get("success"):
-                            _last_image_id = result.get("image_identifier", "")
-                            _tokupic_ok = True
-                            _last_tokupic_check = time.time()
-                            print(f"[F40] Snap OK: {_last_image_id}")
-                        else:
-                            print(f"[F40] Snap ERR: {result.get('message','')}")
-                            _tokupic_ok = False
-                            # Riavvio completo TOKUPIC — ToggleActivation non basta
-                            print("[F40] Riavvio completo TOKUPIC...")
-                            if restart_tokupic():
-                                # Retry snap dopo riavvio
-                                _device_id = None
-                                new_dev = get_device_id()
-                                if new_dev:
-                                    print(f"[F40] Retry snap dopo riavvio (device={new_dev})...")
-                                    _snap_status = "running"  # segnala al sequencer che lo snap è ripartito
-                                    raw2 = snap(new_dev)
-                                    result2 = json.loads(raw2)
-                                    if result2.get("success"):
-                                        _last_image_id = result2.get("image_identifier", "")
-                                        _tokupic_ok = True
-                                        _last_tokupic_check = time.time()
-                                        print(f"[F40] Snap retry OK: {_last_image_id}")
-                                    else:
-                                        print(f"[F40] Snap retry ERR: {result2.get('message','')}")
-                            else:
-                                print("[F40] ERRORE: impossibile riavviare TOKUPIC")
-                    except Exception as e:
-                        _tokupic_ok = False
-                        print(f"[F40] Snap EXCEPTION: {type(e).__name__}: {e}")
-                        # Verifica se TOKUPIC è ancora vivo
-                        print("[F40] Verifica connessione TOKUPIC...")
-                        if not _wait_tokupic_ready(timeout=10):
-                            print("[F40] TOKUPIC non risponde — riavvio automatico")
-                            restart_tokupic()
-                    finally:
-                        print(f"[F40] Snap thread terminato, _last_image_id={_last_image_id}")
-                        _snap_running = False
-                threading.Thread(target=_do_snap, daemon=True).start()
+                    _last_image_id = "Measurement_accumulated"
+                    _tokupic_ok = True
+                    _last_tokupic_check = time.time()
+                    print(f"[F40] Accumulo completato: {width}x{height}, {len(dat_bytes)} bytes")
+                    if _session_filepath and _session_dataout:
+                        session    = _session_filepath.rstrip("/").split("/")[-1]
+                        linux_path = f"/home/xlabsrv2/{_session_filepath}"
+                        _queue_dat_transfer(dat_bytes, width, height,
+                                            session, linux_path, _session_dataout,
+                                            dev or "",
+                                            frame_time_ms       = _cur_frame_time,
+                                            integration_time_ms = _cur_integration_time,
+                                            n_frames            = _cur_n_frames)
+                    _snap_running = False
+
+                _snap_running = True
+                started = start_accumulation(
+                    device_id           = dev,
+                    frame_time_ms       = _cur_frame_time,
+                    integration_time_ms = _cur_integration_time,
+                    on_done             = _on_acc_done,
+                    on_error            = _on_acc_error,
+                )
+                if not started:
+                    _snap_running = False
+                    self._send(503, self._err("Accumulo già in corso"))
 
             elif path == "/record":
                 if not dev:
@@ -597,6 +697,45 @@ class F40Handler(BaseHTTPRequestHandler):
                     "image_id": image_id,
                 }) + "\n").encode())
 
+            elif path == "/set_integration_time":
+                try:
+                    _integration_time_ms = int(body.get("value", "20000").strip())
+                    print(f"[F40] Integration time totale: {_integration_time_ms}ms "
+                          f"= {round(_integration_time_ms/_frame_time_ms)} frame")
+                    self._send(200, (json.dumps({"success": True,
+                                                 "n_frames": round(_integration_time_ms/_frame_time_ms)
+                                                 }) + "\n").encode())
+                except ValueError:
+                    self._send(400, self._err("Valore non valido"))
+
+            elif path == "/set_frame_time":
+                try:
+                    _frame_time_ms = int(body.get("value", "500").strip())
+                    _device_settings["Integration Time"] = str(_frame_time_ms)
+                    print(f"[F40] Frame time: {_frame_time_ms}ms")
+                    # Manda a TOKUPIC
+                    if dev:
+                        set_device_property(dev, "Integration Time", str(_frame_time_ms))
+                    self._send(200, (json.dumps({"success": True}) + "\n").encode())
+                except ValueError:
+                    self._send(400, self._err("Valore non valido"))
+
+            elif path == "/set_filepath":
+                _session_filepath = body.get("value", "").strip()
+                print(f"[F40] Filepath: {_session_filepath}")
+                self._send(200, (json.dumps({"success": True}) + "\n").encode())
+
+            elif path == "/set_dataout":
+                _session_dataout = body.get("value", "").strip()
+                print(f"[F40] Dataout: {_session_dataout}")
+                self._send(200, (json.dumps({"success": True}) + "\n").encode())
+
+            elif path == "/set_session":
+                _session_filepath = body.get("filepath", "").strip()
+                _session_dataout  = body.get("dataout",  "").strip()
+                print(f"[F40] Session: {_session_filepath}/{_session_dataout}")
+                self._send(200, (json.dumps({"success": True}) + "\n").encode())
+
             elif path == "/restart_tokupic":
                 print("[F40] Riavvio TOKUPIC richiesto via HTTP")
                 import threading
@@ -687,7 +826,14 @@ if __name__ == "__main__":
     else:
         print(f"[F40] TOKUPIC non in esecuzione — avvio in background")
         import threading
-        threading.Thread(target=restart_tokupic, daemon=True).start()
+        def _startup_tokupic():
+            # All'avvio non setta recovering — il server risponde normalmente
+            # Il flag recovering è solo per i crash durante l'operazione
+            global _tokupic_recovering
+            _tokupic_recovering = False
+            restart_tokupic()
+            _tokupic_recovering = False
+        threading.Thread(target=_startup_tokupic, daemon=True).start()
 
     server = ThreadingHTTPServer((HOST, PORT), F40Handler)
     print(f"[F40] Server in ascolto su http://{HOST}:{PORT}")
