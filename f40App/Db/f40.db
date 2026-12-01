@@ -419,14 +419,11 @@ record(ai, "$(DETECTOR)_$(CARD)_$(AXIS):type") {
 }
 
 # busy (6) — 1=occupato durante acquisizione
-record(bi, "$(DETECTOR)_$(CARD)_$(AXIS):busy") {
-    field(DESC, "F40 busy")
-    field(DTYP, "F40")
-    field(INP,  "@F40 /diag/snap_running busy")
+record(stringin, "$(DETECTOR)_$(CARD)_$(AXIS):busy") {
+    field(DESC, "Busy (0=busy, 1=ready)")
     field(SCAN, "Passive")
-    field(ZNAM, "Idle")
-    field(ONAM, "Busy")
-    field(VAL,  "0")
+    field(VAL,  "1")
+    field(PINI, "YES")
 }
 
 #################################################

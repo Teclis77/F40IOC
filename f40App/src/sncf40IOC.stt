@@ -80,6 +80,10 @@ assign do_transfer to "{user}_{card}_{axis}:do_transfer";
 int f40_ready;
 assign f40_ready to "{user}_{card}_{axis}:ready";
 
+/* Busy string: "0"=occupato, "1"=pronto */
+string f40_busy;
+assign f40_busy to "{user}_{card}_{axis}:busy";
+
 /* Stato snap asincrono (0=done, 1=running) */
 int snap_running;
 assign snap_running to "{user}_{card}_{axis}:snap_running";
@@ -149,6 +153,8 @@ ss f40_control {
             has_previous = 0;
             f40_ready = 1;   /* Pronto all'avvio */
             pvPut(f40_ready, SYNC);
+            strcpy(f40_busy, "1");
+            pvPut(f40_busy, SYNC);
         } state idle
     }
 
@@ -173,6 +179,8 @@ ss f40_control {
             pvPut(acq_status, SYNC);
             f40_ready = 0;   /* Non pronto durante acquisizione */
             pvPut(f40_ready, SYNC);
+            strcpy(f40_busy, "0");
+            pvPut(f40_busy, SYNC);
         } state pre_acquire
 
         when (num_export == 1) {
@@ -346,6 +354,8 @@ ss f40_control {
             pvPut(acq_status, SYNC);
             f40_ready = 1;   /* Pronto per nuova acquisizione */
             pvPut(f40_ready, SYNC);
+            strcpy(f40_busy, "1");
+            pvPut(f40_busy, SYNC);
             printf("[F40] Acquisition complete\n");
         } state idle
 
