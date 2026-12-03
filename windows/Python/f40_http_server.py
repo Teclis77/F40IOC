@@ -7,7 +7,7 @@ HTTP/1.1 con keep-alive per evitare disconnect continui su StreamDevice.
 Gira su Windows (192.168.149.110:8088) insieme a TOKUPIC.
 
 Avvio:
-    venv\Scripts\python.exe f40_http_server.py
+    venv\\Scripts\\python.exe f40_http_server.py
 """
 
 from http.server import BaseHTTPRequestHandler
@@ -30,8 +30,11 @@ from f40_wrapper import (
     delete_background, delete_shading,
     reset_channel, toggle_device_activation, get_devices_state,
 )
-from f40_file_transfer import start_transfer_worker, queue_transfer
+from f40_logger import init_logger, log_info, log_error, log_warn
+from f40_transfer_worker import start_transfer_worker, queue_transfer
 from f40_accumulator import start_accumulation, get_acq_status
+
+TEMP_DIR = r"C:\Software\TokupicRemote\Python\temp"
 
 # Cache filepath e dataout — aggiornati dalla IOC via POST /set_session
 _session_filepath = ""
@@ -128,7 +131,7 @@ def _wait_tokupic_ready(timeout=TOKUPIC_RECONNECT_TIMEOUT) -> bool:
                         # Riapplica impostazioni salvate
                         _restore_settings(dev)
                         _tokupic_recovering = False
-                        print(f"[F40] TOKUPIC raggiungibile, device: {dev} (recovering=False)")
+                        log_info(f"TOKUPIC raggiungibile, device: {dev}")
                         return True
                     print(f"[F40] Device non ancora pronto (tentativo {attempt+1}/5)...")
                     time.sleep(2)
@@ -164,7 +167,7 @@ def restart_tokupic() -> bool:
     import subprocess
     global _tokupic_ok, _tokupic_recovering
     _tokupic_recovering = True
-    print("[F40] Riavvio TOKUPIC...")
+    log_warn("Riavvio TOKUPIC in corso...")
     _tokupic_ok = False
     try:
         # Termina eventuali istanze esistenti
@@ -174,13 +177,105 @@ def restart_tokupic() -> bool:
         # Riavvia TOKUPIC con gRPC
         subprocess.Popen([TOKUPIC_EXE, "--p", str(TOKUPIC_PORT)],
                          creationflags=subprocess.CREATE_NEW_CONSOLE)
-        print(f"[F40] TOKUPIC avviato ({TOKUPIC_EXE} --p {TOKUPIC_PORT})")
+        log_info(f"TOKUPIC avviato ({TOKUPIC_EXE})")
         print(f"[F40] Attendo {TOKUPIC_START_DELAY}s avvio iniziale...")
         time.sleep(TOKUPIC_START_DELAY)
         return _wait_tokupic_ready()
     except Exception as e:
         print(f"[F40] ERRORE riavvio TOKUPIC: {e}")
         return False
+
+
+def _write_header_sync(width: int, height: int, session: str, linux_path: str,
+                       device_id: str, frame_time_ms: int = None,
+                       integration_time_ms: int = None, n_frames: int = None):
+    """Scrive header .hdr su Linux se non esiste già."""
+    try:
+        import paramiko, datetime
+        key  = paramiko.Ed25519Key.from_private_key_file(r"C:\Users\Utente1\.ssh\f40_key")
+        ssh  = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh.connect("192.168.149.102", port=22, username="xlabsrv2",
+                    pkey=key, timeout=10)
+        sftp = ssh.open_sftp()
+        try:
+            sftp.stat(linux_path)
+        except FileNotFoundError:
+            sftp.mkdir(linux_path)
+        hdr_path = f"{linux_path}/{session}.hdr"
+        try:
+            sftp.stat(hdr_path)
+        except FileNotFoundError:
+            now = datetime.datetime.now()
+            ft  = frame_time_ms       or _frame_time_ms
+            it  = integration_time_ms or _integration_time_ms
+            nf  = n_frames            or round(it / ft)
+            hdr = (
+                f"detector=F40\ndevice_id={device_id}\n"
+                f"width={width}\nheight={height}\n"
+                f"dtype=uint16\nbyteorder=little\n"
+                f"frame_time_ms={ft}\nintegration_time_ms={it}\nn_frames={nf}\n"
+                f"gain_mode={_device_settings.get('Gain Mode','?')}\n"
+                f"binning_mode={_device_settings.get('Binning Mode','?')}\n"
+                f"date={now.strftime('%Y-%m-%d')}\ntime={now.strftime('%H:%M:%S')}\n"
+            )
+            with sftp.open(hdr_path, 'w') as f:
+                f.write(hdr)
+            log_info(f"Header scritto: {hdr_path}")
+        sftp.close()
+        ssh.close()
+    except Exception as e:
+        log_error(f"Scrittura header fallita: {e}")
+
+
+def _do_dat_transfer_sync(dat_bytes: bytes, width: int, height: int,
+                          session: str, linux_path: str, filename: str,
+                          device_id: str,
+                          frame_time_ms: int = None,
+                          integration_time_ms: int = None,
+                          n_frames: int = None):
+    """Trasferimento SFTP sincrono — blocca fino al completamento."""
+    try:
+        import paramiko, datetime
+        key  = paramiko.Ed25519Key.from_private_key_file(
+            r"C:\Users\Utente1\.ssh\f40_key")
+        ssh  = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh.connect("192.168.149.102", port=22,
+                    username="xlabsrv2", pkey=key, timeout=10)
+        sftp = ssh.open_sftp()
+        try:
+            sftp.stat(linux_path)
+        except FileNotFoundError:
+            sftp.mkdir(linux_path)
+        hdr_path = f"{linux_path}/{session}.hdr"
+        try:
+            sftp.stat(hdr_path)
+        except FileNotFoundError:
+            now = datetime.datetime.now()
+            ft  = frame_time_ms       or _frame_time_ms
+            it  = integration_time_ms or _integration_time_ms
+            nf  = n_frames            or round(it / ft)
+            hdr = (
+                f"detector=F40\ndevice_id={device_id}\n"
+                f"width={width}\nheight={height}\n"
+                f"dtype=uint16\nbyteorder=little\n"
+                f"frame_time_ms={ft}\nintegration_time_ms={it}\nn_frames={nf}\n"
+                f"gain_mode={_device_settings.get('Gain Mode','?')}\n"
+                f"binning_mode={_device_settings.get('Binning Mode','?')}\n"
+                f"date={now.strftime('%Y-%m-%d')}\ntime={now.strftime('%H:%M:%S')}\n"
+            )
+            with sftp.open(hdr_path, 'w') as f:
+                f.write(hdr)
+            print(f"[F40-FT] Header scritto: {hdr_path}")
+        dat_path = f"{linux_path}/{filename}"
+        with sftp.open(dat_path, 'wb') as f:
+            f.write(dat_bytes)
+        print(f"[F40-FT] Trasferito (sync): {dat_path} ({width}x{height})")
+        sftp.close()
+        ssh.close()
+    except Exception as e:
+        print(f"[F40-FT] ERRORE trasferimento sync: {e}")
 
 
 def _queue_dat_transfer(dat_bytes: bytes, width: int, height: int,
@@ -535,12 +630,12 @@ class F40Handler(BaseHTTPRequestHandler):
                 result = json.loads(set_device_property(dev, name, value))
                 if result.get("success") and name in _device_settings:
                     _device_settings[name] = value
-                    print(f"[F40] Setting salvato: {name} = {value}")
+                    log_info(f"Set {name} = {value} OK")
                     # Aggiorna integration_time_ms se cambia Integration Time
                     if name == "Integration Time":
                         try:
                             _integration_time_ms = int(value)
-                            print(f"[F40] Integration time aggiornato: {_integration_time_ms}ms")
+                            log_info(f"Integration time totale: {_integration_time_ms}ms = {round(_integration_time_ms/_frame_time_ms)} frame")
                         except ValueError:
                             pass
                 self._send(200, (json.dumps(result) + "\n").encode())
@@ -561,7 +656,7 @@ class F40Handler(BaseHTTPRequestHandler):
                 # Avvia accumulatore frame
                 def _on_acc_error(msg):
                     global _snap_running, _tokupic_ok
-                    print(f"[F40] Accumulo ERRORE: {msg}")
+                    log_error(f"Accumulo errore: {msg}")
                     _tokupic_ok = False
                     _snap_running = False
 
@@ -570,21 +665,47 @@ class F40Handler(BaseHTTPRequestHandler):
                 _cur_integration_time = _integration_time_ms
                 _cur_n_frames         = max(1, round(_cur_integration_time / _cur_frame_time))
 
+                # Cattura filepath e dataout al momento dell'avvio
+                _cur_filepath = _session_filepath
+                _cur_dataout  = _session_dataout
+
                 def _on_acc_done(dat_bytes, width, height):
                     global _last_image_id, _snap_running, _tokupic_ok, _last_tokupic_check
+                    import os
                     _last_image_id = "Measurement_accumulated"
                     _tokupic_ok = True
                     _last_tokupic_check = time.time()
-                    print(f"[F40] Accumulo completato: {width}x{height}, {len(dat_bytes)} bytes")
-                    if _session_filepath and _session_dataout:
-                        session    = _session_filepath.rstrip("/").split("/")[-1]
-                        linux_path = f"/home/xlabsrv2/{_session_filepath}"
-                        _queue_dat_transfer(dat_bytes, width, height,
-                                            session, linux_path, _session_dataout,
-                                            dev or "",
-                                            frame_time_ms       = _cur_frame_time,
-                                            integration_time_ms = _cur_integration_time,
-                                            n_frames            = _cur_n_frames)
+                    log_info(f"Accumulo completato: {_cur_dataout} ({width}x{height}, "
+                             f"{len(dat_bytes)//1024//1024}MB)")
+
+                    # Se al momento dello start filepath/dataout erano vuoti, usa i valori attuali
+                    eff_filepath = _cur_filepath or _session_filepath
+                    eff_dataout  = _cur_dataout  or _session_dataout
+                    if eff_filepath and eff_dataout:
+                        session     = eff_filepath.rstrip("/").split("/")[-1]
+                        linux_path  = f"/home/xlabsrv2/{eff_filepath}"
+                        linux_file  = f"{linux_path}/{eff_dataout}"
+                        local_file  = os.path.join(TEMP_DIR, eff_dataout)
+
+                        # 1) Scrivi header su Linux (sincrono, piccolo)
+                        _write_header_sync(width, height, session, linux_path,
+                                           dev or "",
+                                           frame_time_ms       = _cur_frame_time,
+                                           integration_time_ms = _cur_integration_time,
+                                           n_frames            = _cur_n_frames)
+
+                        # 2) Salva .dat in locale (sincrono, veloce — disco locale)
+                        try:
+                            with open(local_file, "wb") as f:
+                                f.write(dat_bytes)
+                            log_info(f"File salvato in locale: temp\\{eff_dataout}")
+                        except Exception as e:
+                            log_error(f"Salvataggio locale fallito: {e}")
+
+                        # 3) Accoda trasferimento SFTP asincrono
+                        queue_transfer(local_file, linux_file)
+
+                    # snap_running = False SUBITO — il scan può procedere
                     _snap_running = False
 
                 _snap_running = True
@@ -597,6 +718,7 @@ class F40Handler(BaseHTTPRequestHandler):
                 )
                 if not started:
                     _snap_running = False
+                    log_error(f"Accumulo non avviato — già in corso! dataout={_session_dataout}")
                     self._send(503, self._err("Accumulo già in corso"))
 
             elif path == "/record":
@@ -700,8 +822,8 @@ class F40Handler(BaseHTTPRequestHandler):
             elif path == "/set_integration_time":
                 try:
                     _integration_time_ms = int(body.get("value", "20000").strip())
-                    print(f"[F40] Integration time totale: {_integration_time_ms}ms "
-                          f"= {round(_integration_time_ms/_frame_time_ms)} frame")
+                    log_info(f"Integration time totale: {_integration_time_ms}ms "
+                             f"= {round(_integration_time_ms/_frame_time_ms)} frame")
                     self._send(200, (json.dumps({"success": True,
                                                  "n_frames": round(_integration_time_ms/_frame_time_ms)
                                                  }) + "\n").encode())
@@ -712,7 +834,7 @@ class F40Handler(BaseHTTPRequestHandler):
                 try:
                     _frame_time_ms = int(body.get("value", "500").strip())
                     _device_settings["Integration Time"] = str(_frame_time_ms)
-                    print(f"[F40] Frame time: {_frame_time_ms}ms")
+                    log_info(f"Frame time: {_frame_time_ms}ms")
                     # Manda a TOKUPIC
                     if dev:
                         set_device_property(dev, "Integration Time", str(_frame_time_ms))
@@ -726,8 +848,13 @@ class F40Handler(BaseHTTPRequestHandler):
                 self._send(200, (json.dumps({"success": True}) + "\n").encode())
 
             elif path == "/set_dataout":
-                _session_dataout = body.get("value", "").strip()
-                print(f"[F40] Dataout: {_session_dataout}")
+                new_dataout = body.get("value", "").strip()
+                if _snap_running:
+                    # Ignora aggiornamenti dataout mentre snap è in corso
+                    log_warn(f"set_dataout ignorato (snap in corso): {new_dataout}")
+                else:
+                    _session_dataout = new_dataout
+                    print(f"[F40] Dataout: {_session_dataout}")
                 self._send(200, (json.dumps({"success": True}) + "\n").encode())
 
             elif path == "/set_session":
@@ -809,6 +936,10 @@ if __name__ == "__main__":
     _start_time = time.time()
 
     # Avvia file transfer worker
+    import os
+    os.makedirs(TEMP_DIR, exist_ok=True)
+    log_path = init_logger()
+    log_info(f"Log: {log_path}")
     start_transfer_worker()
     print(f"[F40] File transfer worker avviato")
 
@@ -858,7 +989,16 @@ if __name__ == "__main__":
             print(f"[F40] Acquisizioni fermate: {result.get('message','')}")
         except Exception as e:
             print(f"[F40] WARN: impossibile fermare acquisizioni: {e}")
+        # Aspetta che il worker SFTP svuoti la coda
+        try:
+            from f40_transfer_worker import _transfer_queue
+            if not _transfer_queue.empty():
+                log_info(f"Attendo trasferimenti in coda ({_transfer_queue.qsize()} file)...")
+                _transfer_queue.join()
+                log_info("Coda SFTP svuotata")
+        except Exception as e:
+            log_warn(f"Impossibile attendere coda SFTP: {e}")
         # Ferma il server HTTP
         server.shutdown()
         server.server_close()
-        print("[F40] Server fermato correttamente")
+        log_info("Server fermato correttamente")

@@ -14,6 +14,7 @@ import time
 import struct
 import threading
 
+from f40_logger import log_info, log_error, log_warn
 from f40_wrapper import (
     get_first_device_id,
     set_device_property,
@@ -76,14 +77,14 @@ def _do_accumulate(device_id: str, frame_time_ms: int, n_frames: int,
     r = json.loads(set_device_property(device_id, "Integration Time",
                                        str(frame_time_ms)))
     if not r.get("success"):
-        print(f"[F40-ACC] ERRORE set integration time: {r.get('message','')}")
+        log_error(f"Set integration time fallito: {r.get('message','')}")
         _acq_status  = "error"
         _acq_running = False
         if on_error:
             on_error(f"Set integration time fallito: {r.get('message','')}")
         return
 
-    print(f"[F40-ACC] Avvio accumulo: {n_frames} frame × {frame_time_ms}ms")
+    log_info(f"Acquisizione avviata: {n_frames} frame × {frame_time_ms}ms")
 
     i = 0
     max_retries = 3
@@ -115,7 +116,7 @@ def _do_accumulate(device_id: str, frame_time_ms: int, n_frames: int,
                     width  = w
                     height = h
                     sum_array = [0] * (w * h)
-                    print(f"[F40-ACC] Dimensioni: {w}x{h} = {w*h} pixel")
+                    log_info(f"Dimensioni: {w}x{h} = {w*h} pixel")
 
                 # Somma
                 for k in range(len(pixels)):
@@ -126,23 +127,23 @@ def _do_accumulate(device_id: str, frame_time_ms: int, n_frames: int,
 
                 i += 1
                 _acq_frame_cur = i
-                print(f"[F40-ACC] Frame {i}/{n_frames} OK")
+                log_info(f"Frame {i}/{n_frames} OK")
                 frame_ok = True
 
             except Exception as e:
                 retries += 1
-                print(f"[F40-ACC] ERRORE frame {i+1} (tentativo {retries}/{max_retries}): {e}")
+                log_error(f"Errore frame {i+1} (tentativo {retries}/{max_retries}): {e}")
 
                 if retries < max_retries:
                     # Recovery TOKUPIC
-                    print(f"[F40-ACC] Recovery TOKUPIC...")
+                    log_warn(f"Recovery TOKUPIC...")
                     _tokupic_recovery(device_id, frame_time_ms)
                     # Riaggiorna device_id dopo recovery
                     dev_raw = json.loads(get_first_device_id())
                     if dev_raw.get("success"):
                         device_id = dev_raw["identifier"]
                 else:
-                    print(f"[F40-ACC] ERRORE: troppi tentativi su frame {i+1}")
+                    log_error(f"Troppi tentativi su frame {i+1}")
                     _acq_status  = "error"
                     _acq_running = False
                     if on_error:
@@ -150,21 +151,23 @@ def _do_accumulate(device_id: str, frame_time_ms: int, n_frames: int,
                     return
 
     # Calcola media uint16
-    print(f"[F40-ACC] Calcolo media ({width}x{height})...")
+    log_info(f"Calcolo media ({width}x{height})...")
     mean_pixels = [min(65535, v // n_frames) for v in sum_array]
 
     # Serializza in bytes uint16 little-endian
     dat_bytes = struct.pack(f"<{len(mean_pixels)}H", *mean_pixels)
-    print(f"[F40-ACC] File .dat: {len(dat_bytes)} bytes")
+    log_info(f"File .dat: {len(dat_bytes)} bytes")
 
     _acq_result_dat = dat_bytes
     _acq_status     = "done"
-    _acq_running    = False
 
-    print(f"[F40-ACC] Accumulo completato: {n_frames} frame, {width}x{height}")
+    log_info(f"Accumulo completato: {n_frames} frame, {width}x{height}")
 
     if on_done:
         on_done(dat_bytes, width, height)
+
+    # Reset DOPO on_done — il server setta _snap_running=False in on_done
+    _acq_running = False
 
 
 def _tokupic_recovery(device_id: str, frame_time_ms: int):
@@ -175,7 +178,7 @@ def _tokupic_recovery(device_id: str, frame_time_ms: int):
     TOKUPIC_EXE  = r"C:\Program Files\Hamamatsu\TokuPic\TokuPic.exe"
     TOKUPIC_PORT = 9999
 
-    print("[F40-ACC] Riavvio TOKUPIC...")
+    log_warn("Riavvio TOKUPIC...")
     subprocess.run(["taskkill", "/F", "/IM", "TokuPic.exe"], capture_output=True)
     _time.sleep(2)
     subprocess.Popen([TOKUPIC_EXE, "--p", str(TOKUPIC_PORT)],
@@ -198,13 +201,13 @@ def _tokupic_recovery(device_id: str, frame_time_ms: int):
                                                    str(frame_time_ms)))
                     json.loads(set_device_property(dev, "Gain Mode", "HighGain"))
                     json.loads(set_device_property(dev, "Binning Mode", "Binning1x1"))
-                    print(f"[F40-ACC] TOKUPIC recuperato, device: {dev}")
+                    log_info(f"TOKUPIC recuperato, device: {dev}")
                     return
         except Exception:
             pass
         _time.sleep(3)
 
-    print("[F40-ACC] WARN: TOKUPIC recovery timeout")
+    log_error("TOKUPIC recovery timeout")
 
 
 def start_accumulation(device_id: str, frame_time_ms: int,
@@ -230,7 +233,7 @@ def start_accumulation(device_id: str, frame_time_ms: int,
             return False
 
     n_frames = max(1, round(integration_time_ms / frame_time_ms))
-    print(f"[F40-ACC] Pianificazione: {integration_time_ms}ms / {frame_time_ms}ms = {n_frames} frame")
+    log_info(f"Pianificazione: {integration_time_ms}ms / {frame_time_ms}ms = {n_frames} frame")
 
     t = threading.Thread(
         target=_do_accumulate,
